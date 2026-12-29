@@ -137,7 +137,9 @@ class _DiscoverAtlasScreenState extends State<DiscoverAtlasScreen> {
       list = [...list]..sort((a, b) => a.energy.compareTo(b.energy));
     }
 
-    if (_source == 'Studio') list = list.where((t) => !t.isYouTube).toList();
+    if (_source == 'Audius') list = list.where((t) => t.isAudius).toList();
+    if (_source == 'Local') list = list.where((t) => t.isLocal).toList();
+    if (_source == 'Studio') list = list.where((t) => t.sourceType == SonoraSourceType.direct).toList();
     if (_source == 'YouTube') list = list.where((t) => t.isYouTube).toList();
     if (_mood != null) list = list.where((t) => t.mood == _mood).toList();
     if (_genre != null) list = list.where((t) => t.genre == _genre).toList();
@@ -161,8 +163,8 @@ class _DiscoverAtlasScreenState extends State<DiscoverAtlasScreen> {
                 child: ChoiceChip(
                   label: Text(e.value),
                   selected: active,
-                  selectedColor: SonoraColors.crimsonSoft,
-                  backgroundColor: SonoraColors.bgSurface,
+                  selectedColor: c.preset.soft,
+                  backgroundColor: c.preset.bgSurface,
                   onSelected: (_) => setState(() => _mode = e.key),
                 ),
               );
@@ -172,20 +174,23 @@ class _DiscoverAtlasScreenState extends State<DiscoverAtlasScreen> {
         const SizedBox(height: 8),
 
         // Source Filter
-        Row(
-          children: ['All', 'Studio', 'YouTube'].map((s) {
-            final active = _source == s;
-            return Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: FilterChip(
-                label: Text(s, style: const TextStyle(fontSize: 12)),
-                selected: active,
-                selectedColor: SonoraColors.tealSoft,
-                backgroundColor: SonoraColors.bgAbyss,
-                onSelected: (_) => setState(() => _source = s),
-              ),
-            );
-          }).toList(),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: ['All', 'Audius', 'Local', 'Studio', 'YouTube'].map((s) {
+              final active = _source == s;
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: FilterChip(
+                  label: Text(s, style: const TextStyle(fontSize: 12)),
+                  selected: active,
+                  selectedColor: SonoraColors.tealSoft,
+                  backgroundColor: SonoraColors.bgAbyss,
+                  onSelected: (_) => setState(() => _source = s),
+                ),
+              );
+            }).toList(),
+          ),
         ),
         const SizedBox(height: 12),
 

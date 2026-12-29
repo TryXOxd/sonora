@@ -8,7 +8,8 @@ import '../theme/sonora_theme.dart';
 class _RadarPainter extends CustomPainter {
   final List<double> values;
   final List<String> labels;
-  _RadarPainter(this.values, this.labels);
+  final Color accent;
+  _RadarPainter(this.values, this.labels, this.accent);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -69,7 +70,7 @@ class _RadarPainter extends CustomPainter {
       dataPath,
       Paint()
         ..shader = RadialGradient(
-          colors: [SonoraColors.crimson.withValues(alpha: 0.48), SonoraColors.teal.withValues(alpha: 0.18)],
+          colors: [accent.withValues(alpha: 0.48), SonoraColors.teal.withValues(alpha: 0.18)],
         ).createShader(Rect.fromCircle(center: center, radius: maxR)),
     );
     canvas.drawPath(
@@ -87,29 +88,142 @@ class _RadarPainter extends CustomPainter {
 
 class SoundDnaScreen extends StatelessWidget {
   final SonoraController controller;
-  const SoundDnaScreen({super.key, required this.controller});
+  final void Function({int initialTab}) onOpenOrbit;
+
+  const SoundDnaScreen({
+    super.key,
+    required this.controller,
+    required this.onOpenOrbit,
+  });
 
   @override
   Widget build(BuildContext context) {
     final dna = computeSoundDna(controller.history, controller.tracks);
+    final preset = controller.preset;
     final maxGenre = dna.topGenres.isEmpty ? 1 : dna.topGenres.first.value;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
       children: [
-        Text('SOUND DNA PROFILE', style: monoFont(size: 10, color: SonoraColors.crimsonHover, letterSpacing: 1.4)),
+        Text('SOUND DNA & SETTINGS', style: monoFont(size: 10, color: preset.accentHover, letterSpacing: 1.4)),
         const SizedBox(height: 4),
         Text(dna.archetype, style: displayFont(size: 36)),
         const SizedBox(height: 4),
-        Text(dna.subtitle, style: const TextStyle(color: SonoraColors.textSand, fontSize: 13.5, height: 1.4)),
+        Text(dna.subtitle, style: const TextStyle(color: SonoraColors.textSand, fontSize: 13.2, height: 1.4)),
         const SizedBox(height: 16),
+
+        // Theme & Accent Picker (BlackHole signature)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: preset.bgAbyss,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: SonoraColors.borderStrong),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Theme & Accent Color', style: displayFont(size: 22)),
+                  Text(preset.label, style: monoFont(size: 10, color: preset.accentHover)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: kSonoraPresets.map((p) {
+                  final active = controller.accentPresetId == p.id;
+                  return GestureDetector(
+                    onTap: () => controller.setAccentPreset(p.id),
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: p.accent,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: active ? SonoraColors.textIvory : Colors.transparent,
+                          width: 2.5,
+                        ),
+                      ),
+                      child: active
+                          ? Icon(
+                              Icons.check_rounded,
+                              size: 19,
+                              color: p.accent.computeLuminance() > 0.65 ? Colors.black : Colors.white,
+                            )
+                          : null,
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Pure AMOLED Black', style: TextStyle(fontSize: 13.5)),
+                subtitle: const Text('Saves battery on OLED screens', style: TextStyle(fontSize: 11.2, color: SonoraColors.textMuted)),
+                value: controller.amoledBlack,
+                onChanged: controller.setAmoledBlack,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Equalizer & Backup Shortcuts
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: () => onOpenOrbit(initialTab: 1),
+                style: FilledButton.styleFrom(
+                  backgroundColor: preset.bgSurface,
+                  foregroundColor: SonoraColors.textIvory,
+                  side: const BorderSide(color: SonoraColors.borderStrong),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                icon: const Icon(Icons.equalizer_rounded, size: 18),
+                label: const Text('5-Band EQ', style: TextStyle(fontSize: 12.5)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: () => controller.exportLibraryBackup(),
+                style: FilledButton.styleFrom(
+                  backgroundColor: preset.bgSurface,
+                  foregroundColor: SonoraColors.textIvory,
+                  side: const BorderSide(color: SonoraColors.borderStrong),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                icon: const Icon(Icons.upload_file_rounded, size: 18),
+                label: const Text('Export JSON', style: TextStyle(fontSize: 12.5)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () async {
+            final msg = await controller.importLibraryBackup();
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+            }
+          },
+          icon: const Icon(Icons.download_rounded, size: 18),
+          label: const Text('Restore Playlists & Likes from JSON Backup'),
+        ),
+        const SizedBox(height: 18),
 
         // 6-Axis Harmonic Radar Card
         Container(
-          height: 270,
+          height: 256,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            gradient: const RadialGradient(colors: [Color(0xFF1A1118), SonoraColors.bgAbyss]),
+            gradient: RadialGradient(colors: [preset.soft, preset.bgAbyss]),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: SonoraColors.borderStrong),
           ),
@@ -117,10 +231,11 @@ class SoundDnaScreen extends StatelessWidget {
             painter: _RadarPainter(
               [dna.avgEnergy, dna.avgWarmth, dna.avgAcoustic, dna.avgValence, dna.discoveryIndex, dna.nocturnalRatio],
               ['Energy', 'Warmth', 'Acoustic', 'Valence', 'Discovery', 'Nocturnal'],
+              preset.accent,
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
 
         // Stats Grid
         Row(
@@ -140,11 +255,10 @@ class SoundDnaScreen extends StatelessWidget {
         ),
         const SizedBox(height: 18),
 
-        // Top Genres
         Text('Top Genres', style: displayFont(size: 24)),
         const SizedBox(height: 8),
         if (dna.topGenres.isEmpty)
-          const Text('Play a few studio or YouTube songs to populate your genre distribution.', style: TextStyle(color: SonoraColors.textMuted, fontSize: 12.5))
+          const Text('Play a few Audius, Local, Studio, or YouTube songs to shape your genre profile.', style: TextStyle(color: SonoraColors.textMuted, fontSize: 12.5))
         else
           ...dna.topGenres.map((entry) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -164,8 +278,8 @@ class SoundDnaScreen extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: entry.value / maxGenre,
                         minHeight: 6,
-                        backgroundColor: SonoraColors.bgSurface,
-                        color: SonoraColors.crimson,
+                        backgroundColor: preset.bgSurface,
+                        color: preset.accentHover,
                       ),
                     ),
                   ],
@@ -173,11 +287,11 @@ class SoundDnaScreen extends StatelessWidget {
               )),
         const SizedBox(height: 16),
 
-        // Privacy & Controls
+        // Privacy & Sources Transparency
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: SonoraColors.bgAbyss,
+            color: preset.bgAbyss,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: SonoraColors.borderHairline),
           ),
@@ -185,8 +299,11 @@ class SoundDnaScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Privacy Promise: Sound DNA is computed purely on-device from audio traits and timestamps. SONORA never infers sensitive personal traits.',
-                style: TextStyle(color: SonoraColors.textMuted, fontSize: 11.8, height: 1.45),
+                'SONORA v2.1.0 · Honest Legal Audio Architecture\n'
+                '• Audius Open API: full-length artist-authorized streaming, background playback & 5-band EQ.\n'
+                '• Local Files: phone MP3/M4A/FLAC/WAV via Android scoped storage.\n'
+                '• YouTube Official IFrame: Share → SONORA or link loader (visible >= 204dp player, no ripping/scraping).',
+                style: TextStyle(color: SonoraColors.textMuted, fontSize: 11.4, height: 1.5),
               ),
               const SizedBox(height: 8),
               SwitchListTile(
@@ -203,7 +320,7 @@ class SoundDnaScreen extends StatelessWidget {
                           builder: (ctx) => AlertDialog(
                             backgroundColor: SonoraColors.bgSurface,
                             title: const Text('Reset Sound DNA?'),
-                            content: const Text('This clears your on-device listening history used to shape Sound DNA.'),
+                            content: const Text('This clears your on-device listening history.'),
                             actions: [
                               TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
                               FilledButton(
@@ -211,7 +328,7 @@ class SoundDnaScreen extends StatelessWidget {
                                   controller.resetSoundDna();
                                   Navigator.of(ctx).pop();
                                 },
-                                style: FilledButton.styleFrom(backgroundColor: SonoraColors.crimson),
+                                style: FilledButton.styleFrom(backgroundColor: preset.accent),
                                 child: const Text('Reset'),
                               ),
                             ],
@@ -223,15 +340,14 @@ class SoundDnaScreen extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        // Music Journey Timeline
         Text('Music Journey Timeline', style: displayFont(size: 24)),
         const SizedBox(height: 8),
         if (controller.history.isEmpty)
-          const Text('Your timeline grows as you explore tracks.', style: TextStyle(color: SonoraColors.textMuted, fontSize: 12.5))
+          const Text('Your timeline grows as you listen.', style: TextStyle(color: SonoraColors.textMuted, fontSize: 12.5))
         else
-          ...controller.history.take(12).map((h) => _TimelineRow(entry: h)),
+          ...controller.history.take(12).map((h) => _TimelineRow(entry: h, dotColor: preset.accentHover)),
       ],
     );
   }
@@ -265,7 +381,8 @@ class _StatTile extends StatelessWidget {
 
 class _TimelineRow extends StatelessWidget {
   final HistoryEntry entry;
-  const _TimelineRow({required this.entry});
+  final Color dotColor;
+  const _TimelineRow({required this.entry, required this.dotColor});
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +395,7 @@ class _TimelineRow extends StatelessWidget {
             margin: const EdgeInsets.only(top: 5),
             width: 8,
             height: 8,
-            decoration: const BoxDecoration(color: SonoraColors.crimson, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -286,10 +403,7 @@ class _TimelineRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(entry.trackTitle, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                Text(
-                  '${entry.artist} · ${entry.genre} · ${formatMs(entry.msPlayed)}',
-                  style: const TextStyle(fontSize: 11.5, color: SonoraColors.textMuted),
-                ),
+                Text('${entry.artist} · ${entry.genre} · ${formatMs(entry.msPlayed)}', style: const TextStyle(fontSize: 11.5, color: SonoraColors.textMuted)),
               ],
             ),
           ),

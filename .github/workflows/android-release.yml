@@ -56,7 +56,8 @@ jobs:
           INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
           TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
-          APK_NAME="SONORA-${TAG}-android.apk"
+          BASE="${TAG%-android}"
+          APK_NAME="SONORA-${BASE}-android.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "$APK_NAME"
           SHA=$(sha256sum "$APK_NAME" | awk '{print $1}')
           BYTES=$(stat -c%s "$APK_NAME")
@@ -93,18 +94,19 @@ jobs:
           - **Signing**: Debug-signed for direct sideloading (not Play Store signed)
 
           ### Highlights
-          - **Zero-Upload Official YouTube Playback**: Paste any YouTube / YouTube Music song URL or 11-char ID to stream via the official visible YouTube IFrame Player (no API key required for links; zero scraping or hidden audio extraction). Optional keyword search uses the SONORA backend when \`YOUTUBE_API_KEY\` is configured server-side.
-          - **6 Bundled Offline Studio Masters**: Playable instantly offline with custom artwork.
-          - **Soundscape Home & Sonic Collections**: Obsidian / warm ivory / muted crimson / teal editorial design, time-of-day hero, story-driven collections, explainable recommendations.
-          - **Discovery Atlas**: Daily Mix / Hidden Gems / Deep Discovery, interactive 2D Valence-Energy Mood Plane & Genre Constellation star map.
-          - **Smart Search**: Typo-tolerant English + Hinglish (\`baarish\`, \`raat\`, \`subah\`, \`shaanti\`) search.
-          - **Orbit Player**: Custom ring progress, tap-to-seek lyrics (bundled/licensed), reorderable queue, A-B repeat, sleep timer, playback speed, grounded Music Assistant.
-          - **My Universe & Sound DNA**: Persisted playlists, likes, history, timestamp bookmarks, Music Journal, 6-axis Harmonic Radar chart, pause tracking & DNA reset.
+          - **Live Full-Length Open Music Charts & Search (Audius Official API)**: Browse trending charts by genre and search full-length artist-authorized songs with zero API key required, zero uploads, and zero scraping.
+          - **Background & Lock-Screen Media Controls**: Built on \`just_audio\` + \`audio_service\` + \`audio_session\` with notification controls and headphone-unplug pause (Audius, Local & Studio audio).
+          - **Real 5-Band Hardware Android Equalizer**: Presets (*Flat*, *Warm*, *Deep Bass*, *Vocal Air*, *Nocturne*) + custom band sliders powered by \`AndroidEqualizer\`.
+          - **Dynamic Album-Art Gradients & Theme Presets**: Full-bleed dominant-color gradients in Now Playing, 6 accent color presets, Pure AMOLED Black mode, swipe-up mini player, and marquee scrolling titles.
+          - **Phone Local Music Picker (\`My Music\`)**: Import MP3 / M4A / FLAC / WAV / OGG files from phone storage using Android scoped storage.
+          - **Share-to-SONORA (Official YouTube Player)**: Tap **Share → SONORA** in YouTube or YouTube Music to open and play in the visible official IFrame Player (no ripping or hidden audio extraction).
+          - **Portable JSON Backup & Restore**: Export/import playlists, likes, bookmarks, and Music Journal via Android share sheet.
+          - **Discovery Atlas, Smart Search & Sound DNA**: Interactive 2D Valence-Energy Mood Plane, Genre Constellation, English/Hinglish fuzzy search, 6-axis Harmonic Radar, and 6 offline studio masters.
 
           ### Build Verification & Honest Notes
           - Built & verified by GitHub Actions (\`flutter analyze\`, \`flutter test\`, \`flutter build apk --release\`).
           - Not yet runtime-tested on a physical Android phone or emulator.
-          - Official YouTube IFrame stays visible (\`>= 204dp\`) while playing and pauses automatically if collapsed (YouTube ToS). Adaptive bitrate only; no offline download, EQ, or lossless FLAC claim for YouTube tracks.
+          - Does NOT include unofficial YouTube/JioSaavn scraping, decryption, or pirated downloads. YouTube IFrame stays visible (\`>= 204dp\`) while playing and pauses automatically if collapsed; hardware EQ & lock-screen background audio apply to Audius, Local, and Studio tracks.
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then

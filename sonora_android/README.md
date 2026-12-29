@@ -1,23 +1,24 @@
-# SONORA for Android (`v2.0.0`)
+# SONORA for Android (`v2.1.0`)
 
-**Your Music. Your Universe.** — Native Flutter Android hybrid music streaming & discovery app.
+**Your Music. Your Universe.** — Native Flutter Android music streaming & discovery app.
 
 ## Install on Android (APK)
-Download `SONORA-v2.0.0-android.apk` from the [GitHub Releases](https://github.com/TryXOxd/sonora/releases/tag/v2.0.0-android) page and open it on your Android phone (enable *Install unknown apps* if prompted).
+Download `SONORA-v2.1.0-android.apk` from [GitHub Releases](https://github.com/TryXOxd/sonora/releases/tag/v2.1.0-android) and open it on your Android phone (Android 7.0+ / API 24–36; enable *Install unknown apps* if prompted).
 
-## Key Features
-- **Zero-Upload Official YouTube Playback**: Paste any YouTube / YouTube Music song URL or 11-character ID to stream legally via the official visible YouTube IFrame Player (zero API key required for link loading; zero scraping or hidden audio extraction). Optional keyword search connects to the SONORA Cloud Run backend when `YOUTUBE_API_KEY` is configured server-side.
-- **Offline Bundled Studio Masters**: 6 original stereo WAV compositions bundled inside the app with custom artwork.
-- **Soundscape Home & Sonic Collections**: Editorial dark obsidian/warm ivory/muted crimson design, time-of-day hero, story-driven collections, and explainable recommendations.
-- **Discovery Atlas**: Daily Mix / Hidden Gems / Deep Discovery modes, interactive 2D Valence–Energy Mood Plane, and Genre Constellation star map.
-- **Smart Search**: Typo-tolerant bilingual (English + Hinglish like `baarish`, `raat`, `subah`, `shaanti`) search across your on-device library.
-- **Orbit Player**: Custom ring progress visual, synchronized tap-to-seek lyrics (when licensed/bundled), reorderable queue, A–B repeat, sleep timer, playback speed, and grounded Music Assistant (API + offline rule fallback).
-- **My Universe & Sound DNA**: Persisted on-device playlists, likes, listening history, timestamp bookmarks, Music Journal, 6-axis Harmonic Radar chart, pause tracking, and DNA reset.
+## Highlights (`v2.1.0`)
+- **Live Open Music Charts & Search (Audius Official API)**: Stream full-length artist-authorized songs & genre trending charts with zero API key, zero uploads, and zero scraping.
+- **Background & Lock-Screen Media Controls**: `just_audio` + `audio_service` + `audio_session` for Audius, phone local files, and studio audio.
+- **Real 5-Band Hardware Android Equalizer**: Presets (*Flat*, *Warm*, *Deep Bass*, *Vocal Air*, *Nocturne*) + custom band sliders powered by `AndroidEqualizer`.
+- **Dynamic Artwork Gradients & Themes**: Dominant-color full-bleed gradients in Now Playing, 6 accent color presets, Pure AMOLED Black mode, swipe-up mini player, and marquee scrolling titles.
+- **Phone Local Music (`My Music`)**: Import MP3 / M4A / FLAC / WAV / OGG files from phone storage via Android scoped storage.
+- **Share-to-SONORA (Official YouTube Player)**: Tap **Share → SONORA** in YouTube or YouTube Music to play in the visible official IFrame Player (`>= 204dp` tall; pauses automatically if collapsed).
+- **Portable JSON Backup & Restore**: Export/import playlists, likes, bookmarks, and Music Journal via Android share sheet.
+- **Discovery Atlas, Smart Search & Sound DNA**: Interactive 2D Valence–Energy Mood Plane, Genre Constellation, English/Hinglish fuzzy search, 6-axis Harmonic Radar, and 6 offline studio masters.
 
-## Honest Capability Notes
-- Signed with the debug keystore for direct sideloading (not Play Store signed).
-- Official YouTube IFrame playback uses adaptive bitrate directly from YouTube CDN (no offline download, no EQ/LUFS/FFT visualizer, no lossless FLAC claim).
-- The YouTube video viewport stays visible (`>= 204dp` tall) while playing and pauses automatically if collapsed, respecting YouTube ToS.
+## Honest Notes
+- Debug-signed for direct sideloading (not Play Store signed).
+- Contains zero unofficial YouTube/JioSaavn scraping, decryption, or pirated download code.
+- Hardware EQ and background lock-screen controls apply to Audius, Local, and Studio tracks (YouTube IFrame does not allow DSP or background audio extraction).
 
 ## Build from Source
 ```bash

@@ -1,4 +1,4 @@
-enum SonoraSourceType { direct, youtubeEmbed }
+enum SonoraSourceType { direct, audiusStream, localFile, youtubeEmbed }
 
 enum SonoraRepeatMode { off, all, one }
 
@@ -15,6 +15,8 @@ class SonoraTrack {
   final String album;
   final SonoraSourceType sourceType;
   final String? assetAudioPath;
+  final String? streamUrl;
+  final String? localFilePath;
   final String? youtubeVideoId;
   final String coverPath;
   final bool isNetworkCover;
@@ -39,6 +41,8 @@ class SonoraTrack {
     required this.album,
     required this.sourceType,
     this.assetAudioPath,
+    this.streamUrl,
+    this.localFilePath,
     this.youtubeVideoId,
     required this.coverPath,
     this.isNetworkCover = false,
@@ -58,6 +62,22 @@ class SonoraTrack {
   });
 
   bool get isYouTube => sourceType == SonoraSourceType.youtubeEmbed;
+  bool get isAudius => sourceType == SonoraSourceType.audiusStream;
+  bool get isLocal => sourceType == SonoraSourceType.localFile;
+  bool get supportsEqAndBackground => !isYouTube;
+
+  String get sourceLabel {
+    switch (sourceType) {
+      case SonoraSourceType.audiusStream:
+        return 'AUDIUS';
+      case SonoraSourceType.localFile:
+        return 'LOCAL';
+      case SonoraSourceType.youtubeEmbed:
+        return 'YOUTUBE';
+      case SonoraSourceType.direct:
+        return 'STUDIO';
+    }
+  }
 
   SonoraTrack copyWith({String? reason, int? durationMs}) => SonoraTrack(
         id: id,
@@ -66,6 +86,8 @@ class SonoraTrack {
         album: album,
         sourceType: sourceType,
         assetAudioPath: assetAudioPath,
+        streamUrl: streamUrl,
+        localFilePath: localFilePath,
         youtubeVideoId: youtubeVideoId,
         coverPath: coverPath,
         isNetworkCover: isNetworkCover,
@@ -90,6 +112,8 @@ class SonoraTrack {
         'artist': artist,
         'album': album,
         'sourceType': sourceType.name,
+        'streamUrl': streamUrl,
+        'localFilePath': localFilePath,
         'youtubeVideoId': youtubeVideoId,
         'coverPath': coverPath,
         'isNetworkCover': isNetworkCover,
@@ -98,6 +122,30 @@ class SonoraTrack {
         'mood': mood,
         'attribution': attribution,
       };
+
+  factory SonoraTrack.fromJson(Map<String, dynamic> j) {
+    final stRaw = j['sourceType'] as String? ?? 'youtubeEmbed';
+    final st = SonoraSourceType.values.firstWhere(
+      (e) => e.name == stRaw,
+      orElse: () => SonoraSourceType.youtubeEmbed,
+    );
+    return SonoraTrack(
+      id: j['id'] as String? ?? 'trk-${DateTime.now().millisecondsSinceEpoch}',
+      title: j['title'] as String? ?? 'Untitled Track',
+      artist: j['artist'] as String? ?? 'Unknown Artist',
+      album: j['album'] as String? ?? 'Library',
+      sourceType: st,
+      streamUrl: j['streamUrl'] as String?,
+      localFilePath: j['localFilePath'] as String?,
+      youtubeVideoId: j['youtubeVideoId'] as String?,
+      coverPath: j['coverPath'] as String? ?? j['coverUrl'] as String? ?? 'assets/images/nocturne_hero.jpg',
+      isNetworkCover: j['isNetworkCover'] as bool? ?? false,
+      durationMs: (j['durationMs'] as num?)?.toInt() ?? 180000,
+      genre: j['genre'] as String? ?? 'Discovery',
+      mood: j['mood'] as String? ?? 'Calm',
+      attribution: j['attribution'] as String? ?? 'SONORA Library',
+    );
+  }
 
   factory SonoraTrack.fromYouTubeJson(Map<String, dynamic> j) => SonoraTrack(
         id: j['id'] as String? ?? 'yt-${j['youtubeVideoId']}',
@@ -116,6 +164,21 @@ class SonoraTrack {
         attribution: j['attribution'] as String? ?? 'Official YouTube Player stream',
       );
 }
+
+class EqPreset {
+  final String id;
+  final String label;
+  final List<double> normalizedGains; // 0..1 mapped onto device min..max dB
+  const EqPreset(this.id, this.label, this.normalizedGains);
+}
+
+const List<EqPreset> kEqPresets = [
+  EqPreset('flat', 'Flat', [0.5, 0.5, 0.5, 0.5, 0.5]),
+  EqPreset('warm', 'Warm', [0.68, 0.58, 0.48, 0.44, 0.40]),
+  EqPreset('bass', 'Deep Bass', [0.85, 0.72, 0.50, 0.46, 0.50]),
+  EqPreset('vocal', 'Vocal Air', [0.40, 0.48, 0.74, 0.72, 0.58]),
+  EqPreset('night', 'Nocturne', [0.62, 0.52, 0.45, 0.56, 0.66]),
+];
 
 class SonoraPlaylist {
   final String id;

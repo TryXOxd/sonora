@@ -14,7 +14,7 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
-  int _tab = 0; // 0 Playlists, 1 Liked, 2 History, 3 Bookmarks, 4 Journal
+  int _tab = 0; // 0 Local, 1 Playlists, 2 Liked, 3 History, 4 Bookmarks, 5 Journal
 
   void _showCreatePlaylistDialog() {
     final titleCtrl = TextEditingController();
@@ -40,10 +40,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   contentPadding: EdgeInsets.zero,
                   value: includeCurrent,
                   onChanged: (v) => setLocal(() => includeCurrent = v ?? false),
-                  title: Text(
-                    'Include "${widget.controller.currentTrack!.title}"',
-                    style: const TextStyle(fontSize: 12.5),
-                  ),
+                  title: Text('Include "${widget.controller.currentTrack!.title}"', style: const TextStyle(fontSize: 12.5)),
                 ),
               ],
             ],
@@ -60,7 +57,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 widget.controller.createPlaylist(title, descCtrl.text, initialTrackIds: seed);
                 Navigator.of(ctx).pop();
               },
-              style: FilledButton.styleFrom(backgroundColor: SonoraColors.crimson),
+              style: FilledButton.styleFrom(backgroundColor: widget.controller.preset.accent),
               child: const Text('Create'),
             ),
           ],
@@ -115,7 +112,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 widget.controller.addJournal(titleCtrl.text, bodyCtrl.text, mood);
                 Navigator.of(ctx).pop();
               },
-              style: FilledButton.styleFrom(backgroundColor: SonoraColors.crimson),
+              style: FilledButton.styleFrom(backgroundColor: widget.controller.preset.accent),
               child: const Text('Save'),
             ),
           ],
@@ -146,7 +143,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       widget.controller.playTrack(items.first, contextQueue: items);
                       Navigator.of(ctx).pop();
                     },
-                    style: FilledButton.styleFrom(backgroundColor: SonoraColors.crimson),
+                    style: FilledButton.styleFrom(backgroundColor: widget.controller.preset.accent),
                     icon: const Icon(Icons.play_arrow_rounded, size: 18),
                     label: const Text('Play'),
                   ),
@@ -160,7 +157,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             if (items.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
-                child: Text('No tracks yet. Add the currently playing track from the playlist card.', style: TextStyle(color: SonoraColors.textMuted)),
+                child: Text('No tracks yet. Tap "+" on any song menu to add it here.', style: TextStyle(color: SonoraColors.textMuted)),
               )
             else
               Flexible(
@@ -179,24 +176,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
       children: [
-        Text('MY UNIVERSE', style: monoFont(size: 10, color: SonoraColors.amber, letterSpacing: 1.4)),
+        Text('MY MUSIC', style: monoFont(size: 10, color: SonoraColors.amber, letterSpacing: 1.4)),
         const SizedBox(height: 4),
-        Text('Personal Library', style: displayFont(size: 32)),
+        Text('Your Library', style: displayFont(size: 32)),
         const SizedBox(height: 12),
 
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
-            children: ['Playlists', 'Liked', 'History', 'Bookmarks', 'Journal'].asMap().entries.map((e) {
+            children: ['Local Files', 'Playlists', 'Liked', 'History', 'Bookmarks', 'Journal'].asMap().entries.map((e) {
               return Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
                   label: Text(e.value, style: const TextStyle(fontSize: 12)),
                   selected: _tab == e.key,
-                  selectedColor: SonoraColors.crimsonSoft,
-                  backgroundColor: SonoraColors.bgSurface,
+                  selectedColor: c.preset.soft,
+                  backgroundColor: c.preset.bgSurface,
                   onSelected: (_) => setState(() => _tab = e.key),
                 ),
               );
@@ -205,11 +202,61 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ),
         const SizedBox(height: 14),
 
-        if (_tab == 0) _buildPlaylists(c),
-        if (_tab == 1) _buildLiked(c),
-        if (_tab == 2) _buildHistory(c),
-        if (_tab == 3) _buildBookmarks(c),
-        if (_tab == 4) _buildJournal(c),
+        if (_tab == 0) _buildLocal(c),
+        if (_tab == 1) _buildPlaylists(c),
+        if (_tab == 2) _buildLiked(c),
+        if (_tab == 3) _buildHistory(c),
+        if (_tab == 4) _buildBookmarks(c),
+        if (_tab == 5) _buildJournal(c),
+      ],
+    );
+  }
+
+  Widget _buildLocal(SonoraController c) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: () async {
+            final added = await c.importLocalAudioFiles();
+            if (mounted && added > 0) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Added $added local song${added == 1 ? '' : 's'} to My Music')),
+              );
+            }
+          },
+          style: FilledButton.styleFrom(
+            backgroundColor: c.preset.accent,
+            foregroundColor: SonoraColors.textIvory,
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          icon: const Icon(Icons.folder_open_rounded),
+          label: const Text('Import Songs from Phone (MP3 / M4A / FLAC / WAV)'),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Uses Android scoped storage — zero broad storage permission required. Supports background lock-screen playback & 5-band Equalizer.',
+          style: TextStyle(color: SonoraColors.textMuted, fontSize: 11.4, height: 1.4),
+        ),
+        const SizedBox(height: 12),
+        if (c.localTracks.isEmpty)
+          const _EmptyBox(text: 'No phone audio files added yet. Tap the button above to import MP3/FLAC/M4A songs from your device!')
+        else
+          ...c.localTracks.map(
+            (t) => Dismissible(
+              key: ValueKey(t.id),
+              direction: DismissDirection.endToStart,
+              background: Container(
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 16),
+                color: const Color(0x44D95360),
+                child: const Icon(Icons.delete_outline_rounded, color: SonoraColors.textIvory),
+              ),
+              onDismissed: (_) => c.removeLocalTrack(t.id),
+              child: TrackRowWidget(track: t, controller: c, contextQueue: c.localTracks),
+            ),
+          ),
       ],
     );
   }
@@ -218,27 +265,49 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FilledButton.icon(
-          onPressed: _showCreatePlaylistDialog,
-          style: FilledButton.styleFrom(
-            backgroundColor: SonoraColors.bgSurface,
-            foregroundColor: SonoraColors.textIvory,
-            side: const BorderSide(color: SonoraColors.borderStrong),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-          ),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Create Playlist'),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _showCreatePlaylistDialog,
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.preset.bgSurface,
+                  foregroundColor: SonoraColors.textIvory,
+                  side: const BorderSide(color: SonoraColors.borderStrong),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('New Playlist'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.outlined(
+              tooltip: 'Export JSON Backup',
+              onPressed: () => c.exportLibraryBackup(),
+              icon: const Icon(Icons.upload_file_rounded),
+            ),
+            IconButton.outlined(
+              tooltip: 'Restore JSON Backup',
+              onPressed: () async {
+                final msg = await c.importLibraryBackup();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                }
+              },
+              icon: const Icon(Icons.download_rounded),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         if (c.playlists.isEmpty)
-          const _EmptyBox(text: 'No playlists yet. Create your first personal orbit above!')
+          const _EmptyBox(text: 'No playlists yet. Create one above or restore a SONORA JSON backup!')
         else
           ...c.playlists.map((pl) {
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: SonoraColors.bgAbyss,
+                color: c.preset.bgAbyss,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: SonoraColors.borderHairline),
               ),
@@ -250,7 +319,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       width: 46,
                       height: 46,
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [SonoraColors.crimsonSoft, SonoraColors.tealSoft]),
+                        gradient: LinearGradient(colors: [c.preset.soft, SonoraColors.tealSoft]),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Icon(Icons.queue_music_rounded, color: SonoraColors.textIvory),
@@ -297,7 +366,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget _buildLiked(SonoraController c) {
     final liked = c.tracks.where((t) => c.likedIds.contains(t.id)).toList();
     if (liked.isEmpty) {
-      return const _EmptyBox(text: 'Tap the heart on any studio or YouTube song to keep it here.');
+      return const _EmptyBox(text: 'Tap the heart on any Audius, Local, Studio, or YouTube song to keep it here.');
     }
     return Column(children: liked.map((t) => TrackRowWidget(track: t, controller: c, contextQueue: liked)).toList());
   }
@@ -348,7 +417,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Moment pinned!')));
             },
             style: FilledButton.styleFrom(
-              backgroundColor: SonoraColors.bgSurface,
+              backgroundColor: c.preset.bgSurface,
               foregroundColor: SonoraColors.amber,
               side: const BorderSide(color: Color(0x44C88A5B)),
             ),
@@ -364,7 +433,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             return Container(
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: SonoraColors.bgAbyss,
+                color: c.preset.bgAbyss,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: SonoraColors.borderHairline),
               ),
@@ -395,7 +464,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         FilledButton.icon(
           onPressed: _showJournalDialog,
           style: FilledButton.styleFrom(
-            backgroundColor: SonoraColors.bgSurface,
+            backgroundColor: c.preset.bgSurface,
             foregroundColor: SonoraColors.textIvory,
             side: const BorderSide(color: SonoraColors.borderStrong),
           ),
@@ -410,7 +479,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: SonoraColors.bgAbyss,
+                  color: c.preset.bgAbyss,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: SonoraColors.borderHairline),
                 ),
