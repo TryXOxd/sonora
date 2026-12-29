@@ -12,8 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/catalog.dart';
 import '../models/sonora_models.dart';
 import '../theme/sonora_theme.dart';
-import 'audius_service.dart';
 import 'download_manager.dart';
+import 'official_catalog_service.dart';
 import 'sonora_audio_handler.dart';
 import 'vibe_engine.dart';
 
@@ -21,33 +21,37 @@ typedef YouTubeCommandCallback = void Function(String action, dynamic value);
 
 class SonoraController extends ChangeNotifier {
   final SonoraAudioHandler _audioHandler;
-  final AudiusService _audius = AudiusService();
+  final OfficialCatalogService _catalog = OfficialCatalogService();
   final DownloadManager downloads = DownloadManager();
 
-  static const MethodChannel _shareChannel = MethodChannel('com.sonora.sonora_android/share');
   static const MethodChannel _displayChannel = MethodChannel('com.sonora.sonora_android/display');
 
-  /// Dedicated notifier for high-frequency position ticks so seek bars & progress lines
-  /// animate at 120-160fps WITHOUT rebuilding the whole app tree every 200ms!
+  /// High-frequency position notifier for locked 120-160fps seek bars & progress lines.
   final ValueNotifier<int> positionMsNotifier = ValueNotifier<int>(0);
 
   YouTubeCommandCallback? onYouTubeCommand;
   void Function(String message)? onToast;
 
-  // Catalog pools
+  // Original verified catalog pools (ZERO Audius remixes / covers, ZERO link pasting!)
   List<SonoraTrack> _localTracks = [];
-  List<SonoraTrack> _importedTracks = [];
-  List<SonoraTrack> _hindiTrending = [];
-  List<SonoraTrack> _englishTrending = [];
-  List<SonoraTrack> _punjabiTrending = [];
-  List<SonoraTrack> _chillTrending = [];
-  List<SonoraTrack> _freeDownloadTracks = [];
+  List<SonoraTrack> _indiaTop = [];
+  List<SonoraTrack> _bollywoodHits = [];
+  List<SonoraTrack> _hollywoodHits = [];
+  List<SonoraTrack> _internationalHits = [];
+  List<SonoraTrack> _punjabiHits = [];
+  List<SonoraTrack> _southHits = []; // Tamil + Telugu + Malayalam + Kannada
+  List<SonoraTrack> _regionalMore = []; // Marathi + Bengali + Haryanvi + Bhojpuri + Gujarati
+  List<SonoraTrack> _kpopHits = [];
+  List<SonoraTrack> _activeCategoryTracks = [];
+  String _selectedCategoryId = 'all';
+
   List<SonoraTrack> _tracks = List<SonoraTrack>.from(kStudioTracks);
   List<SonoraTrack> _queue = List<SonoraTrack>.from(kStudioTracks);
-  SonoraTrack? _currentTrack = kStudioTracks.first;
+  SonoraTrack? _currentTrack;
   int _queueIndex = 0;
 
   bool _feedsLoading = false;
+  bool _categoryLoading = false;
   String? _feedsError;
   double _refreshRateHz = 60.0;
 
@@ -59,7 +63,7 @@ class SonoraController extends ChangeNotifier {
   double _volume = 0.85;
   double _speed = 1.0;
   int _positionMs = 0;
-  int _durationMs = kStudioTracks.first.durationMs;
+  int _durationMs = 30000;
   int? _loopA;
   int? _loopB;
   Timer? _sleepTimer;
@@ -68,8 +72,7 @@ class SonoraController extends ChangeNotifier {
 
   bool _ytMinimized = false;
   bool _pauseHistory = false;
-  bool _youtubeSearchEnabled = false;
-  String _assistantMode = 'rule_based';
+  bool _youtubeFullSearchEnabled = false;
 
   // Theme personalization
   String _accentPresetId = kSonoraPresets.first.id;
@@ -96,17 +99,23 @@ class SonoraController extends ChangeNotifier {
   SonoraAudioHandler get audioHandler => _audioHandler;
   List<SonoraTrack> get tracks => List.unmodifiable(_tracks);
   List<SonoraTrack> get localTracks => List.unmodifiable(_localTracks);
-  List<SonoraTrack> get importedYouTubeTracks => List.unmodifiable(_importedTracks);
-  List<SonoraTrack> get hindiTrending => List.unmodifiable(_hindiTrending);
-  List<SonoraTrack> get englishTrending => List.unmodifiable(_englishTrending);
-  List<SonoraTrack> get punjabiTrending => List.unmodifiable(_punjabiTrending);
-  List<SonoraTrack> get chillTrending => List.unmodifiable(_chillTrending);
-  List<SonoraTrack> get freeDownloadTracks => List.unmodifiable(_freeDownloadTracks);
+  List<SonoraTrack> get indiaTop => List.unmodifiable(_indiaTop);
+  List<SonoraTrack> get bollywoodHits => List.unmodifiable(_bollywoodHits);
+  List<SonoraTrack> get hollywoodHits => List.unmodifiable(_hollywoodHits);
+  List<SonoraTrack> get internationalHits => List.unmodifiable(_internationalHits);
+  List<SonoraTrack> get punjabiHits => List.unmodifiable(_punjabiHits);
+  List<SonoraTrack> get southHits => List.unmodifiable(_southHits);
+  List<SonoraTrack> get regionalMore => List.unmodifiable(_regionalMore);
+  List<SonoraTrack> get kpopHits => List.unmodifiable(_kpopHits);
+  List<SonoraTrack> get activeCategoryTracks => List.unmodifiable(_activeCategoryTracks);
+  String get selectedCategoryId => _selectedCategoryId;
   List<SonoraTrack> get forYouTracks => VibeEngine.recommendForUser(_tracks, _history, _likedIds, limit: 14);
   bool get feedsLoading => _feedsLoading;
+  bool get categoryLoading => _categoryLoading;
   String? get feedsError => _feedsError;
   double get refreshRateHz => _refreshRateHz;
   bool get autoVibeQueue => _autoVibeQueue;
+  bool get youtubeFullSearchEnabled => _youtubeFullSearchEnabled;
   List<SonoraTrack> get queue => List.unmodifiable(_queue);
   SonoraTrack? get currentTrack => _currentTrack;
   int get queueIndex => _queueIndex;
@@ -124,8 +133,6 @@ class SonoraController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   bool get ytMinimized => _ytMinimized;
   bool get pauseHistory => _pauseHistory;
-  bool get youtubeSearchEnabled => _youtubeSearchEnabled;
-  String get assistantMode => _assistantMode;
   String get accentPresetId => _accentPresetId;
   bool get amoledBlack => _amoledBlack;
   SonoraAccentPreset get preset => resolvePreset(_accentPresetId);
@@ -149,14 +156,13 @@ class SonoraController extends ChangeNotifier {
       if (_currentTrack?.isYouTube != true) _onTrackFinished();
     };
     _bindAudioStreams();
-    _initShareIntentChannel();
     unawaited(_queryRefreshRate());
+    unawaited(_fetchCapabilities());
     unawaited(_loadPersisted().then((_) async {
       await downloads.init();
       _rebuildCatalog();
       await loadAllHomeFeeds();
     }));
-    unawaited(_fetchCapabilities());
   }
 
   Future<void> _queryRefreshRate() async {
@@ -169,19 +175,39 @@ class SonoraController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> openExternalUrl(String url) async {
+    try {
+      final ok = await _displayChannel.invokeMethod<bool>('openUrl', {'url': url});
+      if (ok != true) onToast?.call('Could not open external music app.');
+    } catch (_) {
+      onToast?.call('Could not open external music app.');
+    }
+  }
+
+  Future<void> openFullSongOnYouTubeMusic(SonoraTrack track) async {
+    final q = Uri.encodeQueryComponent('${track.title} ${track.artist}');
+    await openExternalUrl('https://music.youtube.com/search?q=$q');
+  }
+
+  Future<void> openFullSongOnSpotify(SonoraTrack track) async {
+    final q = Uri.encodeQueryComponent('${track.title} ${track.artist}');
+    await openExternalUrl('https://open.spotify.com/search/$q');
+  }
+
   void _rebuildCatalog() {
     final seen = <String>{};
     final merged = <SonoraTrack>[];
-    final downloadedTracks = downloads.downloads.map((d) => d.track);
     for (final t in [
-      ...downloadedTracks,
       ..._localTracks,
-      ..._importedTracks,
-      ..._hindiTrending,
-      ..._punjabiTrending,
-      ..._englishTrending,
-      ..._chillTrending,
-      ..._freeDownloadTracks,
+      ..._indiaTop,
+      ..._bollywoodHits,
+      ..._hollywoodHits,
+      ..._internationalHits,
+      ..._punjabiHits,
+      ..._southHits,
+      ..._regionalMore,
+      ..._kpopHits,
+      ..._activeCategoryTracks,
       ...kStudioTracks,
     ]) {
       if (seen.add(t.id)) merged.add(t);
@@ -218,106 +244,116 @@ class SonoraController extends ChangeNotifier {
     });
   }
 
-  void _initShareIntentChannel() {
-    _shareChannel.setMethodCallHandler((call) async {
-      if (call.method == 'onSharedText' && call.arguments is String) {
-        await _handleSharedText(call.arguments as String);
-      }
-    });
-    unawaited(_checkInitialSharedText());
-  }
-
-  Future<void> _checkInitialSharedText() async {
-    try {
-      final initial = await _shareChannel.invokeMethod<String>('getInitialSharedText');
-      if (initial != null && initial.trim().isNotEmpty) {
-        await _handleSharedText(initial);
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _handleSharedText(String shared) async {
-    final urlMatch = RegExp(r'https?://\S+').firstMatch(shared);
-    final candidate = urlMatch?.group(0) ?? shared.trim();
-    if (extractYouTubeId(candidate) != null) {
-      try {
-        final track = await resolveYouTubeLink(candidate);
-        addImportedAndPlay(track);
-        onToast?.call('Playing "${track.title}" from Share');
-      } catch (e) {
-        onToast?.call(e.toString().replaceFirst('Exception: ', ''));
-      }
-    } else {
-      onToast?.call('Share a YouTube / YouTube Music song link to play in SONORA.');
-    }
-  }
-
   Future<void> _fetchCapabilities() async {
     try {
       final resp = await http.get(Uri.parse('$kSonoraApiBase/api/capabilities')).timeout(const Duration(seconds: 6));
       if (resp.statusCode == 200) {
         final data = (jsonDecode(resp.body) as Map<String, dynamic>)['data'] as Map<String, dynamic>?;
         if (data != null) {
-          _youtubeSearchEnabled = data['youtubeApiEnabled'] == true;
-          _assistantMode = (data['aiAssistantMode'] as String?) ?? 'rule_based';
+          _youtubeFullSearchEnabled = data['youtubeApiEnabled'] == true;
           notifyListeners();
         }
       }
     } catch (_) {}
   }
 
-  /// Parallel loader for Bollywood/Hindi, English/Global, Punjabi, Chill Lo-Fi, and Free Downloads.
+  /// Parallel loader for 100% ORIGINAL Bollywood, Hollywood, International, K-Pop & Regional hits.
   Future<void> loadAllHomeFeeds() async {
     _feedsLoading = true;
     _feedsError = null;
     notifyListeners();
     try {
-      final results = await Future.wait([
-        _audius.fetchHindiBollywood().catchError((_) => <SonoraTrack>[]),
-        _audius.fetchEnglishGlobal().catchError((_) => <SonoraTrack>[]),
-        _audius.fetchPunjabiHits().catchError((_) => <SonoraTrack>[]),
-        _audius.fetchChillLofi().catchError((_) => <SonoraTrack>[]),
-        _audius.fetchFreeDownloads().catchError((_) => <SonoraTrack>[]),
+      final res = await Future.wait([
+        _catalog.fetchChartCountry('in', limit: 20).catchError((_) => <SonoraTrack>[]),
+        _catalog.searchOriginal('arijit singh pritam bollywood', country: 'IN', limit: 18, forcedLang: 'hindi').catchError((_) => <SonoraTrack>[]),
+        _catalog.fetchChartCountry('us', limit: 18, forcedLang: 'english').catchError((_) => <SonoraTrack>[]),
+        _catalog.fetchChartCountry('gb', limit: 14, forcedLang: 'english').catchError((_) => <SonoraTrack>[]),
+        _catalog.searchOriginal('karan aujla diljit dosanjh', country: 'IN', limit: 16, forcedLang: 'punjabi').catchError((_) => <SonoraTrack>[]),
+        _catalog.searchOriginal('anirudh ravichander', country: 'IN', limit: 8, forcedLang: 'tamil').catchError((_) => <SonoraTrack>[]),
+        _catalog.searchOriginal('sushin shyam thaman telugu malayalam', country: 'IN', limit: 8, forcedLang: 'telugu').catchError((_) => <SonoraTrack>[]),
+        _catalog.searchOriginal('ajay atul marathi bengali haryanvi', country: 'IN', limit: 12, forcedLang: 'marathi').catchError((_) => <SonoraTrack>[]),
+        _catalog.fetchChartCountry('kr', limit: 14, forcedLang: 'kpop').catchError((_) => <SonoraTrack>[]),
       ]);
-      _hindiTrending = results[0];
-      _englishTrending = results[1];
-      _punjabiTrending = results[2];
-      _chillTrending = results[3];
-      _freeDownloadTracks = results[4];
+      _indiaTop = res[0];
+      _bollywoodHits = res[1];
+      _hollywoodHits = res[2];
+      _internationalHits = res[3];
+      _punjabiHits = res[4];
+      _southHits = _dedupe([...res[5], ...res[6]]);
+      _regionalMore = res[7];
+      _kpopHits = res[8];
+      _currentTrack ??= _indiaTop.isNotEmpty ? _indiaTop.first : kStudioTracks.first;
       _rebuildCatalog();
-      if (_hindiTrending.isEmpty && _englishTrending.isEmpty) {
-        _feedsError = 'Online charts unreachable — offline downloads & studio tracks stay ready.';
+      if (_indiaTop.isEmpty && _bollywoodHits.isEmpty && _hollywoodHits.isEmpty) {
+        _feedsError = 'Could not load live original charts. Check internet connection.';
       }
     } catch (_) {
-      _feedsError = 'Online charts unreachable — offline mode active.';
+      _feedsError = 'Could not load live original charts.';
     } finally {
       _feedsLoading = false;
       notifyListeners();
     }
   }
 
-  Future<List<SonoraTrack>> searchAudius(String query, {bool freeDownloadsOnly = false}) async {
-    final hits = await _audius.searchTracks(query, limit: 30);
-    if (!freeDownloadsOnly) return hits;
-    return hits.where((t) => t.isDownloadable && t.downloadUrl != null).toList();
+  Future<void> selectCategory(String categoryId) async {
+    _selectedCategoryId = categoryId;
+    if (categoryId == 'all') {
+      _activeCategoryTracks = [];
+      notifyListeners();
+      return;
+    }
+    _categoryLoading = true;
+    notifyListeners();
+    try {
+      final cat = kMusicCategories.firstWhere((c) => c.id == categoryId, orElse: () => kMusicCategories.first);
+      _activeCategoryTracks = await _catalog.fetchCategory(cat);
+      _rebuildCatalog();
+    } catch (_) {
+      _activeCategoryTracks = [];
+    } finally {
+      _categoryLoading = false;
+      notifyListeners();
+    }
   }
 
-  // Legal Offline Downloads
+  Future<List<SonoraTrack>> searchOriginalSongs(String query) async {
+    return _catalog.searchOriginal(query, country: 'IN', limit: 28);
+  }
+
+  List<SonoraTrack> _dedupe(List<SonoraTrack> items) {
+    final seen = <String>{};
+    return items.where((t) => seen.add(t.id)).toList();
+  }
+
+  // Attempt automatic behind-the-scenes official full-length YouTube match when server key is active
+  Future<String?> _tryResolveFullYouTubeId(SonoraTrack track) async {
+    if (!_youtubeFullSearchEnabled) return null;
+    try {
+      final q = Uri.encodeQueryComponent('${track.title} ${track.artist} official audio');
+      final resp = await http.get(Uri.parse('$kSonoraApiBase/api/youtube/search?q=$q')).timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200) return null;
+      final data = (jsonDecode(resp.body) as Map<String, dynamic>)['data'] as List<dynamic>? ?? const [];
+      if (data.isEmpty) return null;
+      final vid = (data.first as Map<String, dynamic>)['youtubeVideoId']?.toString();
+      return (vid != null && vid.length == 11) ? vid : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> downloadTrack(SonoraTrack track) async {
     try {
       if (track.sourceType == SonoraSourceType.direct) {
-        onToast?.call('"${track.title}" is already bundled offline inside SONORA.');
+        onToast?.call('"${track.title}" is already available offline.');
         return;
       }
-      onToast?.call('Downloading "${track.title}"…');
       await downloads.startDownload(track);
-      onToast?.call('Saved "${track.title}" for offline playback!');
     } catch (e) {
       onToast?.call(e.toString().replaceFirst('Exception: ', ''));
     }
   }
 
-  // Local Phone Music Picker
+  // Local Phone Music Picker (MP3 / M4A / FLAC / WAV)
   Future<int> importLocalAudioFiles() async {
     final res = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -349,7 +385,7 @@ class SonoraController extends ChangeNotifier {
           genre: 'Local Music',
           mood: 'Warm',
           languageTag: inferLanguageTag(title, artist, 'local'),
-          attribution: 'Local audio file on your Android device',
+          attribution: 'Local audio file on your device',
         ),
       );
       added++;
@@ -393,15 +429,6 @@ class SonoraController extends ChangeNotifier {
       } catch (_) {}
     }
 
-    final rawImported = prefs.getString('imported_yt_tracks');
-    if (rawImported != null) {
-      try {
-        _importedTracks = (jsonDecode(rawImported) as List<dynamic>)
-            .map((e) => SonoraTrack.fromYouTubeJson(e as Map<String, dynamic>))
-            .toList();
-      } catch (_) {}
-    }
-
     final rawPl = prefs.getString('playlists');
     if (rawPl != null) {
       try {
@@ -439,7 +466,6 @@ class SonoraController extends ChangeNotifier {
     }
 
     _rebuildCatalog();
-    _queue = List<SonoraTrack>.from(_tracks);
     notifyListeners();
   }
 
@@ -454,7 +480,6 @@ class SonoraController extends ChangeNotifier {
     await prefs.setString('eq_preset', _eqPresetId);
     await prefs.setStringList('eq_gains', _eqNormalized.map((v) => v.toStringAsFixed(3)).toList());
     await prefs.setString('local_tracks', jsonEncode(_localTracks.map((t) => t.toJson()).toList()));
-    await prefs.setString('imported_yt_tracks', jsonEncode(_importedTracks.map((t) => t.toJson()).toList()));
     await prefs.setString('playlists', jsonEncode(_playlists.map((p) => p.toJson()).toList()));
     await prefs.setString('history', jsonEncode(_history.take(250).map((h) => h.toJson()).toList()));
     await prefs.setString('bookmarks', jsonEncode(_bookmarks.map((b) => b.toJson()).toList()));
@@ -527,7 +552,7 @@ class SonoraController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  // YouTube IFrame Bridge
+  // YouTube IFrame Bridge (used automatically when server YOUTUBE_API_KEY is active)
   void handleYouTubeBridgeMessage(String raw) {
     if (_currentTrack?.isYouTube != true) return;
     try {
@@ -561,16 +586,10 @@ class SonoraController extends ChangeNotifier {
             notifyListeners();
           }
         }
-        if (_loopA != null && _loopB != null && _loopB! > _loopA! + 300 && _positionMs >= _loopB!) {
-          onYouTubeCommand?.call('seek', _loopA! / 1000.0);
-        }
       } else if (type == 'error') {
-        final code = (msg['code'] as num?)?.toInt() ?? -1;
         _isPlaying = false;
         _isBuffering = false;
-        _errorMessage = (code == 101 || code == 150)
-            ? 'Owner disabled embedded playback for this YouTube video.'
-            : 'This YouTube song could not load. Check network or video availability.';
+        _errorMessage = 'Could not load full video stream — tap YouTube Music below.';
         notifyListeners();
       }
     } catch (_) {}
@@ -580,7 +599,7 @@ class SonoraController extends ChangeNotifier {
     final t = _currentTrack;
     if (t == null || _pauseHistory || _activeHistoryTrackId != t.id) return;
     final elapsed = math.max(_positionMs, DateTime.now().millisecondsSinceEpoch - _playStartMs);
-    if (!skipped && elapsed < 4000) return;
+    if (!skipped && elapsed < 3000) return;
     final clampedMs = math.min(elapsed, _durationMs);
     final wasSkip = skipped || (_durationMs > 20000 && clampedMs / _durationMs < 0.20);
     _history.insert(
@@ -612,16 +631,21 @@ class SonoraController extends ChangeNotifier {
       _recordCurrentHistory(skipped: userSkippedPrevious);
     }
 
-    // Automatically use offline downloaded file if already saved on device!
     final dlRec = downloads.getRecord(rawTrack.id);
-    final track = (dlRec != null && File(dlRec.localPath).existsSync()) ? dlRec.track : rawTrack;
+    SonoraTrack track = (dlRec != null && File(dlRec.localPath).existsSync()) ? dlRec.track : rawTrack;
 
-    // Smart Same-Vibe Auto-Queue ("ek gaana bajane ke baad same vibe tracks!")
+    // Seamless full-length auto-upgrade if backend YOUTUBE_API_KEY is enabled (ZERO link pasting!)
+    if (track.isPreview && _youtubeFullSearchEnabled) {
+      final vid = await _tryResolveFullYouTubeId(track);
+      if (vid != null) {
+        track = track.copyWith(sourceType: SonoraSourceType.youtubeEmbed, youtubeVideoId: vid);
+      }
+    }
+
     if (contextQueue != null && contextQueue.isNotEmpty) {
       _queue = List<SonoraTrack>.from(contextQueue);
     } else if (_autoVibeQueue && !track.isYouTube) {
       _queue = VibeEngine.buildSameVibeQueue(track, _tracks, _history, _likedIds, maxTracks: 24);
-      onToast?.call('Smart Vibe Queue ready · Matching ${track.languageTag == 'hindi' ? 'Hindi' : track.languageTag == 'punjabi' ? 'Punjabi' : track.languageTag == 'chill' ? 'Chill' : track.genre} feel');
     } else if (!_queue.any((t) => t.id == track.id)) {
       _queue.insert(0, track);
     }
@@ -630,7 +654,7 @@ class SonoraController extends ChangeNotifier {
     _queueIndex = math.max(0, _queue.indexWhere((t) => t.id == track.id));
     _positionMs = startMs;
     positionMsNotifier.value = startMs;
-    _durationMs = track.durationMs;
+    _durationMs = track.isPreview ? 30000 : track.durationMs;
     _loopA = null;
     _loopB = null;
     _errorMessage = null;
@@ -646,7 +670,6 @@ class SonoraController extends ChangeNotifier {
       } catch (_) {}
       onYouTubeCommand?.call('load', {'videoId': track.youtubeVideoId, 'startSeconds': startMs / 1000.0});
       onYouTubeCommand?.call('volume', (_volume * 100).round());
-      if (_speed != 1.0) onYouTubeCommand?.call('rate', _speed);
       notifyListeners();
       return;
     }
@@ -660,46 +683,24 @@ class SonoraController extends ChangeNotifier {
     } catch (e) {
       _isPlaying = false;
       _isBuffering = false;
-      _errorMessage = 'Could not play audio: ${e.toString().replaceFirst('Exception: ', '')}';
+      _errorMessage = 'Playback error: ${e.toString().replaceFirst('Exception: ', '')}';
     }
     notifyListeners();
-    unawaited(_topUpVibeQueueIfNeeded());
   }
 
-  /// Play a track explicitly preserving a playlist/album order instead of auto-vibe.
   Future<void> playPlaylistOrder(List<SonoraTrack> items, int index) async {
     if (items.isEmpty) return;
-    final safeIdx = index.clamp(0, items.length - 1);
-    await playTrack(items[safeIdx], contextQueue: items);
-  }
-
-  /// Silently fetches extra matching Audius songs when approaching the end of the queue.
-  Future<void> _topUpVibeQueueIfNeeded() async {
-    if (!_autoVibeQueue || _currentTrack == null || _currentTrack!.isYouTube) return;
-    if (_queue.length - _queueIndex > 3) return;
-    final seed = _currentTrack!;
-    final q = seed.languageTag == 'hindi'
-        ? 'hindi'
-        : seed.languageTag == 'punjabi'
-            ? 'punjabi'
-            : seed.languageTag == 'chill'
-                ? 'lofi chill'
-                : seed.genre;
-    try {
-      final fetched = await _audius.searchTracks(q, limit: 15);
-      final existingIds = _queue.map((e) => e.id).toSet();
-      final extras = fetched.where((t) => !existingIds.contains(t.id) && !'${t.title} ${t.artist}'.toLowerCase().contains('hindia')).take(8).toList();
-      if (extras.isNotEmpty) {
-        _queue.addAll(extras);
-        notifyListeners();
-      }
-    } catch (_) {}
+    await playTrack(items[index.clamp(0, items.length - 1)], contextQueue: items);
   }
 
   Future<void> togglePlay() async {
     final t = _currentTrack;
     if (t == null) {
-      if (_queue.isNotEmpty) await playTrack(_queue.first);
+      if (_indiaTop.isNotEmpty) {
+        await playTrack(_indiaTop.first);
+      } else if (_queue.isNotEmpty) {
+        await playTrack(_queue.first);
+      }
       return;
     }
     if (t.isYouTube) {
@@ -717,12 +718,10 @@ class SonoraController extends ChangeNotifier {
     final p = _audioHandler.player;
     if (_isPlaying) {
       await _audioHandler.pause();
+    } else if (p.audioSource != null && p.processingState != ProcessingState.idle && p.processingState != ProcessingState.completed) {
+      await _audioHandler.play();
     } else {
-      if (p.audioSource != null && p.processingState != ProcessingState.idle && p.processingState != ProcessingState.completed) {
-        await _audioHandler.play();
-      } else {
-        await playTrack(t, startMs: _positionMs);
-      }
+      await playTrack(t, contextQueue: _queue, startMs: _positionMs);
     }
   }
 
@@ -829,9 +828,7 @@ class SonoraController extends ChangeNotifier {
 
   Future<void> nextTrack() async {
     final n = _pickNext();
-    if (n != null) {
-      await playTrack(n, contextQueue: _queue, userSkippedPrevious: true);
-    }
+    if (n != null) await playTrack(n, contextQueue: _queue, userSkippedPrevious: true);
   }
 
   Future<void> prevTrack() async {
@@ -862,102 +859,33 @@ class SonoraController extends ChangeNotifier {
     if (newIndex > oldIndex) newIndex -= 1;
     final item = _queue.removeAt(oldIndex);
     _queue.insert(newIndex, item);
-    if (_currentTrack != null) {
-      _queueIndex = _queue.indexWhere((t) => t.id == _currentTrack!.id);
-    }
+    if (_currentTrack != null) _queueIndex = _queue.indexWhere((t) => t.id == _currentTrack!.id);
     notifyListeners();
   }
 
   void removeFromQueue(int idx) {
     if (idx < 0 || idx >= _queue.length) return;
     _queue.removeAt(idx);
-    if (_currentTrack != null) {
-      _queueIndex = _queue.indexWhere((t) => t.id == _currentTrack!.id);
-    }
-    notifyListeners();
-  }
-
-  // Official YouTube oEmbed Resolver
-  Future<SonoraTrack> resolveYouTubeLink(String input) async {
-    final videoId = extractYouTubeId(input);
-    if (videoId == null) {
-      throw Exception('Enter a valid YouTube song URL or 11-character Video ID.');
-    }
-    final watchUrl = 'https://www.youtube.com/watch?v=$videoId';
-    final uri = Uri.parse('https://www.youtube.com/oembed?url=${Uri.encodeQueryComponent(watchUrl)}&format=json');
-    final resp = await http.get(uri).timeout(const Duration(seconds: 8));
-    if (resp.statusCode != 200) {
-      throw Exception('This YouTube video is unavailable or embedding is disabled by its owner.');
-    }
-    final data = jsonDecode(resp.body) as Map<String, dynamic>;
-    final title = (data['title'] as String? ?? 'YouTube Song').trim();
-    final artist = (data['author_name'] as String? ?? 'YouTube Artist').trim();
-    final track = SonoraTrack(
-      id: 'yt-$videoId',
-      title: title,
-      artist: artist,
-      album: 'YouTube Official',
-      sourceType: SonoraSourceType.youtubeEmbed,
-      youtubeVideoId: videoId,
-      coverPath: 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg',
-      isNetworkCover: true,
-      durationMs: 210000,
-      genre: 'YouTube Discovery',
-      mood: 'Warm',
-      languageTag: inferLanguageTag(title, artist, ''),
-      attribution: 'Streamed legally via official YouTube IFrame Player · $artist',
-    );
-    _addImportedTrack(track);
-    return track;
-  }
-
-  Future<List<SonoraTrack>> searchYouTube(String query) async {
-    final resp = await http
-        .get(Uri.parse('$kSonoraApiBase/api/youtube/search?q=${Uri.encodeQueryComponent(query)}'))
-        .timeout(const Duration(seconds: 10));
-    final body = jsonDecode(resp.body) as Map<String, dynamic>;
-    if (resp.statusCode != 200) {
-      final err = body['error'] as Map<String, dynamic>?;
-      throw Exception(err?['message'] ?? 'YouTube keyword search needs server API key configuration. Paste any YouTube link or search Audius above!');
-    }
-    return (body['data'] as List<dynamic>? ?? [])
-        .map((e) => SonoraTrack.fromYouTubeJson(e as Map<String, dynamic>))
-        .toList();
-  }
-
-  void addImportedAndPlay(SonoraTrack track, {List<SonoraTrack>? queueList}) {
-    _addImportedTrack(track);
-    unawaited(playTrack(track, contextQueue: queueList));
-  }
-
-  void _addImportedTrack(SonoraTrack track) {
-    _importedTracks.removeWhere((t) => t.id == track.id);
-    _importedTracks.insert(0, track);
-    _rebuildCatalog();
-    unawaited(_savePersisted());
+    if (_currentTrack != null) _queueIndex = _queue.indexWhere((t) => t.id == _currentTrack!.id);
     notifyListeners();
   }
 
   Future<void> shareTrack(SonoraTrack track) async {
-    String msg = 'Listening to "${track.title}" by ${track.artist} on SONORA';
-    if (track.isYouTube && track.youtubeVideoId != null) {
-      msg = '$msg\nhttps://www.youtube.com/watch?v=${track.youtubeVideoId}';
-    } else if (track.isAudius) {
-      msg = '$msg (Audius Open Music)';
-    }
+    final msg = track.externalStoreUrl != null
+        ? 'Listening to "${track.title}" by ${track.artist}\n${track.externalStoreUrl}'
+        : 'Listening to "${track.title}" by ${track.artist} on SONORA';
     await SharePlus.instance.share(ShareParams(text: msg, subject: track.title));
   }
 
   Future<void> exportLibraryBackup() async {
     final payload = {
       'app': 'SONORA',
-      'version': '2.2.0',
+      'version': '2.3.0',
       'exportedAt': DateTime.now().toIso8601String(),
       'likedIds': _likedIds.toList(),
       'playlists': _playlists.map((p) => p.toJson()).toList(),
       'bookmarks': _bookmarks.map((b) => b.toJson()).toList(),
       'journals': _journals.map((j) => j.toJson()).toList(),
-      'importedYouTubeTracks': _importedTracks.map((t) => t.toJson()).toList(),
     };
     final bytes = utf8.encode(const JsonEncoder.withIndent('  ').convert(payload));
     await SharePlus.instance.share(
@@ -993,31 +921,12 @@ class SonoraController extends ChangeNotifier {
         if (!_playlists.any((existing) => existing.id == pl.id)) _playlists.add(pl);
       }
     }
-    if (data['bookmarks'] is List) {
-      for (final b in data['bookmarks'] as List<dynamic>) {
-        final bm = BookmarkEntry.fromJson(b as Map<String, dynamic>);
-        if (!_bookmarks.any((existing) => existing.id == bm.id)) _bookmarks.add(bm);
-      }
-    }
-    if (data['journals'] is List) {
-      for (final j in data['journals'] as List<dynamic>) {
-        final jr = JournalEntry.fromJson(j as Map<String, dynamic>);
-        if (!_journals.any((existing) => existing.id == jr.id)) _journals.add(jr);
-      }
-    }
-    if (data['importedYouTubeTracks'] is List) {
-      for (final t in data['importedYouTubeTracks'] as List<dynamic>) {
-        final yt = SonoraTrack.fromYouTubeJson(t as Map<String, dynamic>);
-        if (!_importedTracks.any((existing) => existing.id == yt.id)) _importedTracks.add(yt);
-      }
-    }
     _rebuildCatalog();
     await _savePersisted();
     notifyListeners();
     return 'Backup restored (${_playlists.length} playlists, ${_likedIds.length} liked tracks).';
   }
 
-  // Library Mutations
   void toggleLike(String trackId) {
     if (_likedIds.contains(trackId)) {
       _likedIds.remove(trackId);

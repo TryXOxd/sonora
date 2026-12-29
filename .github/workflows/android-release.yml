@@ -94,18 +94,16 @@ jobs:
           - **Signing**: Debug-signed for direct sideloading (not Play Store signed)
 
           ### Highlights (${TAG})
-          - **Frosted Glass Design & Smooth Animations**: Animated drifting aurora backdrop, \`BackdropFilter\` frosted floating nav pill & mini player, blurred cover Now Playing sheet with spinning orbital halo, bouncy tap feedback, and dancing equalizer bars.
-          - **120–160 Hz High-Refresh Unlock**: Native Android display mode unlock (\`preferredDisplayModeId\`) + dedicated \`positionMsNotifier\` so seek bars & progress lines animate smoothly without rebuilding the app tree.
-          - **Clean 4-Tab Navigation**: Sound DNA & Mood Plane screens removed — now simply **Home**, **Search**, **Library**, and **Settings**.
-          - **Better Bollywood / Hindi & English Recommendations**: Dedicated live carousels for **Trending Bollywood & Hindi**, **Trending English & Global**, **Punjabi & Desi Hits**, **Chill & Late Night**, **Free Offline Downloads**, and **Made for Your Vibe**.
-          - **Smart Same-Vibe Auto Queue**: Playing any song automatically generates a fresh randomized Up Next playlist matching language, genre, energy, and your silent play/skip/like habits (auto tops up as queue runs low).
-          - **Offline Download Manager**: Download artist-authorized, ungated free tracks from Audius with live progress bars, cancel, file size readout, and offline playback under **Library → Downloads** (+ Phone Local Files import & JSON Backup/Restore).
-          - **Share → SONORA (Official YouTube Player)**, **Background Lock-Screen Controls**, and **5-Band Hardware Android Equalizer**.
+          - **100% Original Songs & 600×600 HD Covers**: Replaced random remixes/covers with live official charts & search across **Top India**, **Bollywood Originals**, **Hollywood & US**, **International / UK**, **Punjabi**, **Tamil**, **Telugu**, **Malayalam**, **Kannada**, **Bengali**, **Marathi**, **Haryanvi**, **Bhojpuri**, **Gujarati**, and **K-Pop**.
+          - **New Sculpted Frosted-Glass App Icon**: Custom-generated liquid obsidian & iridescent prism icon with Android 8+ adaptive icon support (\`mipmap-anydpi-v26\`).
+          - **Link-Pasting System Removed**: Clean Spotify / YouTube Music inspired frosted-glass layout — category filter pills, 2-column quick access grid, square-art carousels, and colorful **Browse All** search grid.
+          - **Smart Same-Vibe Auto Queue**: Playing any song automatically builds a matching regional/genre/energy Up Next queue.
+          - **120–160 Hz Smoothness**, **Drifting Aurora Backdrop**, **Blurred Cover Now Playing**, **5-Band Hardware EQ**, **Local Phone Music**, and **JSON Backup/Restore**.
 
           ### Build Verification & Honest Notes
           - Built & verified by GitHub Actions (\`flutter analyze\`, \`flutter test\`, \`flutter build apk --release\`).
-          - Not yet runtime-tested on a physical 120–160 Hz Android phone in this remote build environment.
-          - Legal downloads ONLY: artist-authorized ungated Audius tracks and built-in studio masters. Gated Audius tracks and YouTube videos remain stream-only (zero scraping, ripping, or 403 bypass).
+          - Not yet runtime-tested on a physical Android phone in this remote build environment.
+          - **Playback honesty**: Without a server \`YOUTUBE_API_KEY\`, original catalog songs play their **official 30-second HQ studio previews** in-app with one-tap **Full · YT Music** and **Full · Spotify** buttons in Now Playing. Adding a free \`YOUTUBE_API_KEY\` on the backend automatically unlocks full-length in-app YouTube playback with zero link pasting.
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then

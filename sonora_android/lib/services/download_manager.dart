@@ -63,11 +63,11 @@ class DownloadManager {
   }
 
   Future<DownloadedTrackRecord> startDownload(SonoraTrack track) async {
-    if (track.isYouTube) {
-      throw Exception('YouTube ToS prohibits downloading videos. Stream via the official player.');
+    if (track.isYouTube || track.isPreview) {
+      throw Exception('Copyrighted original songs require label licensing for offline download.');
     }
-    if (!track.isAudius || !track.isDownloadable || track.downloadUrl == null) {
-      throw Exception('Artist has not enabled direct download for this track.');
+    if (!track.isDownloadable || track.downloadUrl == null) {
+      throw Exception('Offline download is not authorized for this track.');
     }
     if (_downloads.containsKey(track.id)) {
       return _downloads[track.id]!;

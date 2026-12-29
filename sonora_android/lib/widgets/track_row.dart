@@ -15,7 +15,7 @@ class TrackCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final px = (size * 2.5).round().clamp(96, 640);
     final fallback = Image.asset(
-      'assets/images/nocturne_hero.jpg',
+      'assets/images/sonora_logo.jpg',
       width: size,
       height: size,
       cacheWidth: px,
@@ -132,7 +132,7 @@ class TrackRowWidget extends StatelessWidget {
 
   Color _badgeColor() {
     switch (track.sourceType) {
-      case SonoraSourceType.audiusStream:
+      case SonoraSourceType.officialPreview:
         return SonoraColors.intelIris;
       case SonoraSourceType.localFile:
         return SonoraColors.amber;
@@ -147,9 +147,6 @@ class TrackRowWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final isCurrent = controller.currentTrack?.id == track.id;
     final isLiked = controller.likedIds.contains(track.id);
-    final isDownloaded = controller.downloads.isDownloaded(track.id);
-    final isDownloading = controller.downloads.isDownloading(track.id);
-    final dlProg = controller.downloads.activeProgress[track.id] ?? 0;
     final preset = controller.preset;
 
     return Padding(
@@ -164,23 +161,23 @@ class TrackRowWidget extends StatelessWidget {
           }
         },
         child: FrostedCard(
-          radius: 15,
+          radius: 14,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           color: isCurrent ? preset.accent : Colors.white,
-          borderColor: isCurrent ? preset.accentHover.withValues(alpha: 0.55) : Colors.white.withValues(alpha: 0.09),
+          borderColor: isCurrent ? preset.accentHover.withValues(alpha: 0.55) : Colors.white.withValues(alpha: 0.08),
           child: Row(
             children: [
               Stack(
                 alignment: Alignment.center,
                 children: [
-                  TrackCover(track: track, size: 50, radius: 11),
+                  TrackCover(track: track, size: 52, radius: 10),
                   if (isCurrent)
                     Container(
-                      width: 50,
-                      height: 50,
+                      width: 52,
+                      height: 52,
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.52),
-                        borderRadius: BorderRadius.circular(11),
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: Center(
                         child: EqualizerBars(playing: controller.isPlaying, color: SonoraColors.textIvory),
@@ -198,17 +195,17 @@ class TrackRowWidget extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13.8,
+                        fontSize: 14.0,
                         fontWeight: FontWeight.w600,
                         color: isCurrent ? preset.accentHover : SonoraColors.textIvory,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      showReason && track.reason != null ? '${track.artist} · ${track.reason}' : '${track.artist} · ${track.genre}',
+                      showReason && track.reason != null ? '${track.artist} · ${track.reason}' : '${track.artist} · ${track.album}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11.6, color: SonoraColors.textMuted),
+                      style: const TextStyle(fontSize: 11.7, color: SonoraColors.textMuted),
                     ),
                     const SizedBox(height: 4),
                     Row(
@@ -220,24 +217,15 @@ class TrackRowWidget extends StatelessWidget {
                             borderRadius: BorderRadius.circular(99),
                           ),
                           child: Text(
-                            isDownloaded ? 'SAVED' : track.sourceLabel,
-                            style: monoFont(size: 8.6, color: isDownloaded ? const Color(0xFF9BE0E1) : _badgeColor(), letterSpacing: 0.7),
+                            track.isPreview && !controller.youtubeFullSearchEnabled
+                                ? '30S HQ PREVIEW'
+                                : track.sourceLabel,
+                            style: monoFont(size: 8.2, color: _badgeColor(), letterSpacing: 0.6),
                           ),
                         ),
-                        if (track.isDownloadable && !isDownloaded) ...[
-                          const SizedBox(width: 5),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: SonoraColors.tealSoft,
-                              borderRadius: BorderRadius.circular(99),
-                            ),
-                            child: Text('FREE DL', style: monoFont(size: 8.2, color: const Color(0xFF9BE0E1))),
-                          ),
-                        ],
                         const SizedBox(width: 6),
                         Text(
-                          track.isYouTube ? 'Adaptive' : formatMs(track.durationMs),
+                          formatMs(track.durationMs),
                           style: monoFont(size: 10.0, color: SonoraColors.textMuted),
                         ),
                       ],
@@ -245,26 +233,6 @@ class TrackRowWidget extends StatelessWidget {
                   ],
                 ),
               ),
-              if (isDownloading)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(value: dlProg, strokeWidth: 2.2, color: preset.accentHover),
-                  ),
-                )
-              else if (track.isDownloadable || isDownloaded)
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: isDownloaded ? 'Saved offline' : 'Download offline',
-                  icon: Icon(
-                    isDownloaded ? Icons.offline_pin_rounded : Icons.download_rounded,
-                    size: 19,
-                    color: isDownloaded ? const Color(0xFF9BE0E1) : SonoraColors.textSand,
-                  ),
-                  onPressed: isDownloaded ? null : () => controller.downloadTrack(track),
-                ),
               IconButton(
                 visualDensity: VisualDensity.compact,
                 icon: Icon(isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded, size: 19),
@@ -283,18 +251,21 @@ class TrackRowWidget extends StatelessWidget {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Queued "${track.title}"')));
                   } else if (v == 'playlist') {
                     showAddToPlaylistSheet(context, controller, track);
-                  } else if (v == 'download') {
-                    controller.downloadTrack(track);
+                  } else if (v == 'ytm') {
+                    controller.openFullSongOnYouTubeMusic(track);
+                  } else if (v == 'spotify') {
+                    controller.openFullSongOnSpotify(track);
                   } else if (v == 'share') {
                     controller.shareTrack(track);
                   }
                 },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'next', child: Text('Play next')),
-                  const PopupMenuItem(value: 'queue', child: Text('Add to queue')),
-                  const PopupMenuItem(value: 'playlist', child: Text('Add to playlist')),
-                  if (!isDownloaded) const PopupMenuItem(value: 'download', child: Text('Download offline')),
-                  const PopupMenuItem(value: 'share', child: Text('Share')),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'next', child: Text('Play next')),
+                  PopupMenuItem(value: 'queue', child: Text('Add to queue')),
+                  PopupMenuItem(value: 'playlist', child: Text('Add to playlist')),
+                  PopupMenuItem(value: 'ytm', child: Text('Open full song · YouTube Music')),
+                  PopupMenuItem(value: 'spotify', child: Text('Open full song · Spotify')),
+                  PopupMenuItem(value: 'share', child: Text('Share')),
                 ],
               ),
             ],

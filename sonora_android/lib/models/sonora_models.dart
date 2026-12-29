@@ -1,4 +1,4 @@
-enum SonoraSourceType { direct, audiusStream, localFile, youtubeEmbed }
+enum SonoraSourceType { direct, officialPreview, localFile, youtubeEmbed }
 
 enum SonoraRepeatMode { off, all, one }
 
@@ -16,6 +16,7 @@ class SonoraTrack {
   final SonoraSourceType sourceType;
   final String? assetAudioPath;
   final String? streamUrl;
+  final String? externalStoreUrl;
   final String? downloadUrl;
   final bool isDownloadable;
   final String? localFilePath;
@@ -25,7 +26,7 @@ class SonoraTrack {
   final int durationMs;
   final String genre;
   final String mood;
-  final String languageTag; // 'hindi' | 'punjabi' | 'english' | 'chill'
+  final String languageTag; // 'hindi' | 'punjabi' | 'tamil' | 'telugu' | 'malayalam' | 'kannada' | 'bengali' | 'marathi' | 'bhojpuri' | 'haryanvi' | 'gujarati' | 'kpop' | 'hollywood' | 'international' | 'chill' | 'english'
   final int bpm;
   final String musicalKey;
   final double energy;
@@ -45,6 +46,7 @@ class SonoraTrack {
     required this.sourceType,
     this.assetAudioPath,
     this.streamUrl,
+    this.externalStoreUrl,
     this.downloadUrl,
     this.isDownloadable = false,
     this.localFilePath,
@@ -68,21 +70,20 @@ class SonoraTrack {
   });
 
   bool get isYouTube => sourceType == SonoraSourceType.youtubeEmbed;
-  bool get isAudius => sourceType == SonoraSourceType.audiusStream;
+  bool get isPreview => sourceType == SonoraSourceType.officialPreview;
+  bool get isAudius => false; // legacy compatibility helper
   bool get isLocal => sourceType == SonoraSourceType.localFile;
   bool get supportsEqAndBackground => !isYouTube;
-  bool get canDownload =>
-      (isAudius && isDownloadable && downloadUrl != null && downloadUrl!.isNotEmpty) ||
-      sourceType == SonoraSourceType.direct;
+  bool get canDownload => sourceType == SonoraSourceType.direct;
 
   String get sourceLabel {
     switch (sourceType) {
-      case SonoraSourceType.audiusStream:
-        return 'AUDIUS';
+      case SonoraSourceType.officialPreview:
+        return 'ORIGINAL';
       case SonoraSourceType.localFile:
         return 'OFFLINE';
       case SonoraSourceType.youtubeEmbed:
-        return 'YOUTUBE';
+        return 'FULL HD';
       case SonoraSourceType.direct:
         return 'STUDIO';
     }
@@ -92,6 +93,7 @@ class SonoraTrack {
     String? reason,
     int? durationMs,
     String? localFilePath,
+    String? youtubeVideoId,
     SonoraSourceType? sourceType,
   }) =>
       SonoraTrack(
@@ -102,10 +104,11 @@ class SonoraTrack {
         sourceType: sourceType ?? this.sourceType,
         assetAudioPath: assetAudioPath,
         streamUrl: streamUrl,
+        externalStoreUrl: externalStoreUrl,
         downloadUrl: downloadUrl,
         isDownloadable: isDownloadable,
         localFilePath: localFilePath ?? this.localFilePath,
-        youtubeVideoId: youtubeVideoId,
+        youtubeVideoId: youtubeVideoId ?? this.youtubeVideoId,
         coverPath: coverPath,
         isNetworkCover: isNetworkCover,
         durationMs: durationMs ?? this.durationMs,
@@ -131,6 +134,7 @@ class SonoraTrack {
         'album': album,
         'sourceType': sourceType.name,
         'streamUrl': streamUrl,
+        'externalStoreUrl': externalStoreUrl,
         'downloadUrl': downloadUrl,
         'isDownloadable': isDownloadable,
         'localFilePath': localFilePath,
@@ -147,10 +151,10 @@ class SonoraTrack {
       };
 
   factory SonoraTrack.fromJson(Map<String, dynamic> j) {
-    final stRaw = j['sourceType'] as String? ?? 'youtubeEmbed';
+    final stRaw = j['sourceType'] as String? ?? 'officialPreview';
     final st = SonoraSourceType.values.firstWhere(
       (e) => e.name == stRaw,
-      orElse: () => SonoraSourceType.youtubeEmbed,
+      orElse: () => SonoraSourceType.officialPreview,
     );
     return SonoraTrack(
       id: j['id'] as String? ?? 'trk-${DateTime.now().millisecondsSinceEpoch}',
@@ -159,6 +163,7 @@ class SonoraTrack {
       album: j['album'] as String? ?? 'Library',
       sourceType: st,
       streamUrl: j['streamUrl'] as String?,
+      externalStoreUrl: j['externalStoreUrl'] as String?,
       downloadUrl: j['downloadUrl'] as String?,
       isDownloadable: j['isDownloadable'] as bool? ?? false,
       localFilePath: j['localFilePath'] as String?,
@@ -166,20 +171,20 @@ class SonoraTrack {
       coverPath: j['coverPath'] as String? ?? j['coverUrl'] as String? ?? 'assets/images/nocturne_hero.jpg',
       isNetworkCover: j['isNetworkCover'] as bool? ?? false,
       durationMs: (j['durationMs'] as num?)?.toInt() ?? 180000,
-      genre: j['genre'] as String? ?? 'Discovery',
-      mood: j['mood'] as String? ?? 'Calm',
-      languageTag: j['languageTag'] as String? ?? 'english',
+      genre: j['genre'] as String? ?? 'Bollywood',
+      mood: j['mood'] as String? ?? 'Warm',
+      languageTag: j['languageTag'] as String? ?? 'hindi',
       energy: (j['energy'] as num?)?.toDouble() ?? 0.5,
       valence: (j['valence'] as num?)?.toDouble() ?? 0.5,
-      attribution: j['attribution'] as String? ?? 'SONORA Library',
+      attribution: j['attribution'] as String? ?? 'SONORA Official Catalog',
     );
   }
 
   factory SonoraTrack.fromYouTubeJson(Map<String, dynamic> j) => SonoraTrack(
         id: j['id'] as String? ?? 'yt-${j['youtubeVideoId']}',
-        title: j['title'] as String? ?? 'YouTube Song',
-        artist: j['artist'] as String? ?? 'YouTube Artist',
-        album: j['album'] as String? ?? 'YouTube Official',
+        title: j['title'] as String? ?? 'Original Song',
+        artist: j['artist'] as String? ?? 'Official Artist',
+        album: j['album'] as String? ?? 'Official Audio',
         sourceType: SonoraSourceType.youtubeEmbed,
         youtubeVideoId: j['youtubeVideoId'] as String?,
         coverPath: j['coverPath'] as String? ??
@@ -187,29 +192,35 @@ class SonoraTrack {
             'https://i.ytimg.com/vi/${j['youtubeVideoId']}/hqdefault.jpg',
         isNetworkCover: true,
         durationMs: (j['durationMs'] as num?)?.toInt() ?? 210000,
-        genre: j['genre'] as String? ?? 'YouTube Discovery',
-        mood: j['mood'] as String? ?? 'Nocturnal',
+        genre: j['genre'] as String? ?? 'Original',
+        mood: j['mood'] as String? ?? 'Warm',
         languageTag: inferLanguageTag(
           j['title'] as String? ?? '',
           j['artist'] as String? ?? '',
           j['genre'] as String? ?? '',
         ),
-        attribution: j['attribution'] as String? ?? 'Official YouTube Player stream',
+        attribution: j['attribution'] as String? ?? 'Official YouTube Player',
       );
 }
 
 String inferLanguageTag(String title, String artist, String genre) {
   final hay = '$title $artist $genre'.toLowerCase();
-  if (RegExp(r'punjabi|bhangra|diljit|dhillon|sidhu|karan aujla|shubh|gurdas').hasMatch(hay)) {
-    return 'punjabi';
-  }
-  if (RegExp(r'bollywood|hindi|arijit|atif|jubin|shreya|kk\b|sonu nigam|pritam|rahman|tum hi|dil |pyaar|ishq|yaad|baarish|raat|shayad|kesariya|desh|desi').hasMatch(hay) &&
+  if (RegExp(r'\btamil\b|anirudh|kollywood|ilayaraja').hasMatch(hay)) return 'tamil';
+  if (RegExp(r'\btelugu\b|tollywood|thaman|devi sri prasad').hasMatch(hay)) return 'telugu';
+  if (RegExp(r'malayalam|sushin shyam|mollywood').hasMatch(hay)) return 'malayalam';
+  if (RegExp(r'kannada|sandalwood').hasMatch(hay)) return 'kannada';
+  if (RegExp(r'bengali|bangla').hasMatch(hay)) return 'bengali';
+  if (RegExp(r'marathi|ajay-atul|ajay atul').hasMatch(hay)) return 'marathi';
+  if (RegExp(r'bhojpuri|pawan singh|khesari').hasMatch(hay)) return 'bhojpuri';
+  if (RegExp(r'haryanvi|dhanda nyoliwala|renuka panwar').hasMatch(hay)) return 'haryanvi';
+  if (RegExp(r'gujarati|jigardan').hasMatch(hay)) return 'gujarati';
+  if (RegExp(r'punjabi|bhangra|diljit|dhillon|sidhu|karan aujla|shubh|gurdas|cheema').hasMatch(hay)) return 'punjabi';
+  if (RegExp(r'k-?pop|korean|bts|blackpink|jennie|jungkook|illit|newjeans').hasMatch(hay)) return 'kpop';
+  if (RegExp(r'bollywood|hindi|arijit|atif|jubin|shreya|\bkk\b|sonu nigam|pritam|rahman|sachin-jigar|vishal|armaan|shashwat').hasMatch(hay) &&
       !hay.contains('hindia')) {
     return 'hindi';
   }
-  if (RegExp(r'lo-?fi|ambient|chill|study|sleep|piano|rain|meditation|instrumental').hasMatch(hay)) {
-    return 'chill';
-  }
+  if (RegExp(r'lo-?fi|ambient|chill|study|sleep|piano|rain|instrumental').hasMatch(hay)) return 'chill';
   return 'english';
 }
 
@@ -333,7 +344,7 @@ class HistoryEntry {
         trackTitle: j['trackTitle'] as String,
         artist: j['artist'] as String,
         genre: j['genre'] as String? ?? 'Pop',
-        mood: j['mood'] as String? ?? 'Calm',
+        mood: j['mood'] as String? ?? 'Warm',
         languageTag: j['languageTag'] as String? ?? 'english',
         msPlayed: (j['msPlayed'] as num?)?.toInt() ?? 0,
         totalMs: (j['totalMs'] as num?)?.toInt() ?? 180000,
@@ -436,7 +447,7 @@ class JournalEntry {
         id: j['id'] as String,
         title: j['title'] as String,
         body: j['body'] as String,
-        moodTag: j['moodTag'] as String? ?? 'Calm',
+        moodTag: j['moodTag'] as String? ?? 'Warm',
         trackTitle: j['trackTitle'] as String?,
         entryDate: j['entryDate'] as String,
       );

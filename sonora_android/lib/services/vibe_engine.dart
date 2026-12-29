@@ -177,7 +177,7 @@ class VibeEngine {
       score += rng.nextDouble() * 2.2;
 
       String reason = t.languageTag == seed.languageTag
-          ? 'Same ${t.languageTag == 'hindi' ? 'Hindi' : t.languageTag == 'punjabi' ? 'Punjabi' : t.languageTag == 'chill' ? 'chill' : 'global'} vibe'
+          ? 'Same ${_langLabel(t.languageTag)} vibe'
           : (t.genre == seed.genre ? 'Matching ${t.genre} feel' : 'Smooth vibe transition');
       return MapEntry(t.copyWith(reason: reason), score);
     }).toList()
@@ -185,6 +185,39 @@ class VibeEngine {
 
     final topPool = scored.take(math.min(maxTracks * 2, scored.length)).map((e) => e.key).toList();
     return [seed, ..._diversifyArtists(topPool, maxTracks - 1)];
+  }
+
+  static String _langLabel(String tag) {
+    switch (tag) {
+      case 'hindi':
+        return 'Bollywood';
+      case 'punjabi':
+        return 'Punjabi';
+      case 'tamil':
+        return 'Tamil';
+      case 'telugu':
+        return 'Telugu';
+      case 'malayalam':
+        return 'Malayalam';
+      case 'kannada':
+        return 'Kannada';
+      case 'bengali':
+        return 'Bengali';
+      case 'marathi':
+        return 'Marathi';
+      case 'bhojpuri':
+        return 'Bhojpuri';
+      case 'haryanvi':
+        return 'Haryanvi';
+      case 'gujarati':
+        return 'Gujarati';
+      case 'kpop':
+        return 'K-Pop';
+      case 'chill':
+        return 'chill';
+      default:
+        return 'global';
+    }
   }
 
   static List<SonoraTrack> _diversifyArtists(List<SonoraTrack> ordered, int limit) {

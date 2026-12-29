@@ -196,7 +196,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   children: [
                     Text('${saved.length} Track${saved.length == 1 ? '' : 's'} Saved Offline', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                     Text(
-                      totalBytes > 0 ? '${formatBytes(totalBytes)} on device · Artist-authorized downloads only' : 'Free downloads from Audius appear here for offline play',
+                      totalBytes > 0 ? '${formatBytes(totalBytes)} on device' : 'Copyrighted original songs require label licensing to download. Import phone MP3/FLAC files in Local Files!',
                       style: const TextStyle(fontSize: 11.4, color: SonoraColors.textMuted),
                     ),
                   ],
@@ -241,7 +241,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ],
         const SizedBox(height: 14),
         if (saved.isEmpty && active.isEmpty)
-          const _EmptyBox(text: 'No offline downloads yet.\n\nOpen Home → "Free Offline Downloads" or Search → toggle "Free Downloads Only" to legally download songs directly to your phone!')
+          const _EmptyBox(text: 'Offline downloads are disabled for copyrighted original studio releases.\n\nUse the "Local Files" tab to play your own MP3 / M4A / FLAC / WAV songs completely offline!')
         else
           ...saved.map((rec) => Padding(
                 padding: const EdgeInsets.only(bottom: 7),

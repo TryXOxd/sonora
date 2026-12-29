@@ -55,7 +55,7 @@ class SonoraAudioHandler extends BaseAudioHandler with SeekHandler {
     );
 
     AudioSource source;
-    if (track.isAudius && track.streamUrl != null) {
+    if (track.isPreview && track.streamUrl != null) {
       source = AudioSource.uri(Uri.parse(track.streamUrl!));
     } else if (track.isLocal && track.localFilePath != null) {
       source = AudioSource.file(track.localFilePath!);

@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import '../data/catalog.dart';
 import '../models/sonora_models.dart';
+import '../services/official_catalog_service.dart';
 import '../services/sonora_controller.dart';
 import '../theme/sonora_theme.dart';
 import '../widgets/glass_widgets.dart';
 import '../widgets/track_row.dart';
-import '../widgets/youtube_importer_card.dart';
 
 class SearchScreen extends StatefulWidget {
   final SonoraController controller;
@@ -18,10 +17,9 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final _queryCtrl = TextEditingController();
   String _query = '';
-  bool _searchingOnline = false;
-  bool _freeOnly = false;
-  String? _onlineErr;
-  List<SonoraTrack> _onlineHits = [];
+  bool _loading = false;
+  String? _error;
+  List<SonoraTrack> _results = [];
 
   @override
   void dispose() {
@@ -29,7 +27,7 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  Future<void> _runOnlineSearch([String? override]) async {
+  Future<void> _search([String? override]) async {
     final q = (override ?? _queryCtrl.text).trim();
     if (q.isEmpty) return;
     if (override != null) {
@@ -37,56 +35,52 @@ class _SearchScreenState extends State<SearchScreen> {
       _query = override;
     }
     setState(() {
-      _searchingOnline = true;
-      _onlineErr = null;
+      _loading = true;
+      _error = null;
     });
     try {
-      final hits = await widget.controller.searchAudius(q, freeDownloadsOnly: _freeOnly);
-      if (mounted) setState(() => _onlineHits = hits);
+      final hits = await widget.controller.searchOriginalSongs(q);
+      if (mounted) setState(() => _results = hits);
     } catch (_) {
-      if (mounted) setState(() => _onlineErr = 'Could not reach Audius search. Check your internet connection.');
+      if (mounted) setState(() => _error = 'Could not load original catalog search. Check your internet connection.');
     } finally {
-      if (mounted) setState(() => _searchingOnline = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final localHits = searchCatalogFuzzy(c.tracks, _query)
-        .where((t) => !_freeOnly || t.isDownloadable || c.downloads.isDownloaded(t.id))
-        .toList();
     final preset = c.preset;
 
     return ListView(
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
       children: [
-        Text('SEARCH & STREAM', style: monoFont(size: 10, color: preset.accentHover, letterSpacing: 1.4)),
-        const SizedBox(height: 4),
-        Text('Find Any Song', style: displayFont(size: 32)),
+        const Text('Search', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: SonoraColors.textIvory)),
         const SizedBox(height: 12),
 
-        // Frosted search bar
+        // Clean Spotify / YT Music style search bar (ZERO link pasting!)
         Row(
           children: [
             Expanded(
               child: TextField(
                 controller: _queryCtrl,
                 onChanged: (v) => setState(() => _query = v),
-                onSubmitted: (_) => _runOnlineSearch(),
+                onSubmitted: (_) => _search(),
                 decoration: InputDecoration(
-                  hintText: 'Arijit, Bollywood, Punjabi, Pop, Lo-Fi…',
-                  prefixIcon: const Icon(Icons.search_rounded, color: SonoraColors.textMuted),
+                  hintText: 'What original song or artist?',
+                  prefixIcon: const Icon(Icons.search_rounded, color: SonoraColors.textIvory),
+                  fillColor: Colors.white.withValues(alpha: 0.10),
                   suffixIcon: _query.isNotEmpty
                       ? IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 18, color: SonoraColors.textMuted),
+                          icon: const Icon(Icons.close_rounded, size: 18, color: SonoraColors.textSand),
                           onPressed: () {
                             _queryCtrl.clear();
                             setState(() {
                               _query = '';
-                              _onlineHits = [];
-                              _onlineErr = null;
+                              _results = [];
+                              _error = null;
                             });
                           },
                         )
@@ -96,7 +90,7 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
             const SizedBox(width: 8),
             BouncyPressable(
-              onTap: _searchingOnline ? null : () => _runOnlineSearch(),
+              onTap: _loading ? null : () => _search(),
               child: Container(
                 height: 48,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -105,79 +99,74 @@ class _SearchScreenState extends State<SearchScreen> {
                   borderRadius: BorderRadius.circular(13),
                 ),
                 alignment: Alignment.center,
-                child: _searchingOnline
+                child: _loading
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: SonoraColors.textIvory))
                     : const Text('Go', style: TextStyle(fontWeight: FontWeight.w700, color: SonoraColors.textIvory)),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            FilterChip(
-              visualDensity: VisualDensity.compact,
-              label: const Text('Free Downloads Only', style: TextStyle(fontSize: 11.5)),
-              selected: _freeOnly,
-              selectedColor: SonoraColors.tealSoft,
-              onSelected: (v) {
-                setState(() => _freeOnly = v);
-                if (_query.trim().isNotEmpty) _runOnlineSearch();
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: ['Arijit Singh', 'Bollywood', 'Punjabi', 'Hindi Lofi', 'English Pop', 'Hip-Hop', 'Remix', 'Acoustic']
-              .map((chip) => ActionChip(
-                    label: Text(chip, style: const TextStyle(fontSize: 11.5)),
-                    backgroundColor: Colors.white.withValues(alpha: 0.08),
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-                    onPressed: () => _runOnlineSearch(chip),
-                  ))
-              .toList(),
-        ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
 
-        if (_onlineErr != null) ...[
+        if (_error != null) ...[
           FrostedCard(
             radius: 12,
             padding: const EdgeInsets.all(10),
             borderColor: const Color(0x55D95360),
-            child: Text(_onlineErr!, style: const TextStyle(color: Color(0xFFF3BCC2), fontSize: 12)),
+            child: Text(_error!, style: const TextStyle(color: Color(0xFFF3BCC2), fontSize: 12)),
           ),
           const SizedBox(height: 12),
         ],
 
-        if (_onlineHits.isNotEmpty) ...[
-          SectionHeader(title: 'Audius Live Results', tag: '${_onlineHits.length} SONGS', tagColor: SonoraColors.intelIris),
+        if (_results.isNotEmpty) ...[
+          SectionHeader(title: 'Original Matches', tag: '${_results.length} SONGS'),
           const SizedBox(height: 8),
-          ..._onlineHits.map((t) => TrackRowWidget(track: t, controller: c)),
+          ..._results.map((t) => TrackRowWidget(track: t, controller: c)),
           const SizedBox(height: 18),
         ],
 
-        YouTubeImporterCard(controller: c),
-        const SizedBox(height: 18),
-
-        SectionHeader(
-          title: _query.trim().isEmpty ? 'Library & Cached' : 'Library Matches',
-          tag: '${localHits.length} TRACKS',
+        // Spotify-inspired "Browse All" Regional & Global Category Tiles
+        const Text('Browse all', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: SonoraColors.textIvory)),
+        const SizedBox(height: 10),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: 2.05,
+          ),
+          itemCount: kMusicCategories.length - 1, // exclude 'All'
+          itemBuilder: (_, i) {
+            final cat = kMusicCategories[i + 1];
+            final baseColor = Color(cat.colorHex);
+            return BouncyPressable(
+              scale: 0.95,
+              onTap: () => _search(cat.query),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      baseColor.withValues(alpha: 0.78),
+                      baseColor.withValues(alpha: 0.34),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.16), width: 0.8),
+                ),
+                alignment: Alignment.topLeft,
+                child: Text(
+                  cat.label,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: SonoraColors.textIvory),
+                ),
+              ),
+            );
+          },
         ),
-        const SizedBox(height: 8),
-        if (localHits.isEmpty)
-          const FrostedCard(
-            radius: 14,
-            padding: EdgeInsets.all(20),
-            child: Text(
-              'No local match — press Go for live Audius Hindi/English search or paste a YouTube link!',
-              style: TextStyle(color: SonoraColors.textMuted, fontSize: 12.6, height: 1.45),
-            ),
-          )
-        else
-          ...localHits.take(30).map((t) => TrackRowWidget(track: t, controller: c)),
       ],
     );
   }

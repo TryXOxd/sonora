@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import '../data/catalog.dart';
 import '../models/sonora_models.dart';
+import '../services/official_catalog_service.dart';
 import '../services/sonora_controller.dart';
 import '../theme/sonora_theme.dart';
 import '../widgets/glass_widgets.dart';
 import '../widgets/track_row.dart';
-import '../widgets/youtube_importer_card.dart';
 
 class HomeScreen extends StatelessWidget {
   final SonoraController controller;
@@ -20,12 +20,7 @@ class HomeScreen extends StatelessWidget {
   });
 
   Widget _carousel(List<SonoraTrack> items, SonoraController c) {
-    if (items.isEmpty) {
-      return const SizedBox(
-        height: 70,
-        child: Center(child: Text('Pull down to load live songs', style: TextStyle(color: SonoraColors.textMuted, fontSize: 12))),
-      );
-    }
+    if (items.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       height: 204,
       child: ListView.separated(
@@ -36,12 +31,11 @@ class HomeScreen extends StatelessWidget {
         itemBuilder: (_, i) {
           final t = items[i];
           final isCurrent = c.currentTrack?.id == t.id;
-          final isDl = c.downloads.isDownloaded(t.id);
           return BouncyPressable(
             scale: 0.95,
             onTap: () => c.playTrack(t),
             child: SizedBox(
-              width: 142,
+              width: 146,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -49,31 +43,14 @@ class HomeScreen extends StatelessWidget {
                     children: [
                       Container(
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: isCurrent ? c.preset.accentHover : Colors.white.withValues(alpha: 0.14),
-                            width: isCurrent ? 1.5 : 0.9,
+                            width: isCurrent ? 1.6 : 0.8,
                           ),
                         ),
-                        child: TrackCover(track: t, size: 140, radius: 15),
+                        child: TrackCover(track: t, size: 146, radius: 13),
                       ),
-                      if (t.isDownloadable || isDl)
-                        Positioned(
-                          left: 7,
-                          top: 7,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.65),
-                              borderRadius: BorderRadius.circular(99),
-                              border: Border.all(color: const Color(0x662E8A8B)),
-                            ),
-                            child: Text(
-                              isDl ? 'SAVED' : 'DL',
-                              style: monoFont(size: 8.4, color: const Color(0xFF9BE0E1)),
-                            ),
-                          ),
-                        ),
                       Positioned(
                         right: 8,
                         bottom: 8,
@@ -81,9 +58,9 @@ class HomeScreen extends StatelessWidget {
                           width: 34,
                           height: 34,
                           decoration: BoxDecoration(
-                            color: isCurrent ? c.preset.accent : Colors.black.withValues(alpha: 0.68),
+                            color: isCurrent ? c.preset.accent : Colors.black.withValues(alpha: 0.72),
                             shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.30)),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
                           ),
                           child: Center(
                             child: isCurrent && c.isPlaying
@@ -100,13 +77,13 @@ class HomeScreen extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 13.0,
                       fontWeight: FontWeight.w600,
                       color: isCurrent ? c.preset.accentHover : SonoraColors.textIvory,
                     ),
                   ),
                   Text(
-                    t.reason ?? t.artist,
+                    t.artist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11.2, color: SonoraColors.textMuted),
@@ -125,13 +102,8 @@ class HomeScreen extends StatelessWidget {
     final c = controller;
     final greet = greetingContext();
     final preset = c.preset;
-    final forYou = c.forYouTracks;
-    final hindi = c.hindiTrending;
-    final english = c.englishTrending;
-    final punjabi = c.punjabiTrending;
-    final chill = c.chillTrending;
-    final freeDls = c.freeDownloadTracks;
-    final quickPool = (hindi.isNotEmpty ? [...hindi.take(3), ...english.take(3)] : kStudioTracks.take(6)).toList();
+    final selectedCat = c.selectedCategoryId;
+    final quickPool = (c.indiaTop.isNotEmpty ? c.indiaTop.take(6) : kStudioTracks.take(6)).toList();
 
     return RefreshIndicator(
       color: preset.accentHover,
@@ -141,26 +113,22 @@ class HomeScreen extends StatelessWidget {
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
         children: [
-          // Top Header
+          // Spotify / YT Music clean top header with flagship sculpted glass SONORA logo
           Row(
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(colors: [preset.accent, const Color(0xFF14101A)]),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-                ),
-                child: const Icon(Icons.graphic_eq_rounded, size: 18, color: SonoraColors.textIvory),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: Image.asset('assets/images/sonora_logo.jpg', width: 38, height: 38, fit: BoxFit.cover),
               ),
               const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('SONORA', style: monoFont(size: 14, color: SonoraColors.textIvory, letterSpacing: 3.2)),
+                  Text(greet['greeting']!, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: SonoraColors.textIvory, height: 1.1)),
                   Text(
-                    c.refreshRateHz >= 90 ? '${c.refreshRateHz.round()}HZ ULTRA SMOOTH' : 'FROSTED MUSIC',
+                    c.youtubeFullSearchEnabled
+                        ? 'ORIGINAL FULL SONGS · ${c.refreshRateHz.round()}HZ'
+                        : 'ORIGINAL CHARTS · ${c.refreshRateHz.round()}HZ',
                     style: monoFont(size: 8.2, color: const Color(0xFF9BE0E1), letterSpacing: 1.0),
                   ),
                 ],
@@ -180,212 +148,193 @@ class HomeScreen extends StatelessWidget {
                 child: FrostedCard(
                   radius: 99,
                   padding: const EdgeInsets.all(8),
-                  child: const Icon(Icons.tune_rounded, size: 20, color: SonoraColors.textIvory),
+                  child: const Icon(Icons.settings_outlined, size: 20, color: SonoraColors.textIvory),
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 14),
+
+          // Classic Spotify / YT Music Regional Filter Chip Row
+          SizedBox(
+            height: 36,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: kMusicCategories.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 7),
+              itemBuilder: (_, i) {
+                final cat = kMusicCategories[i];
+                final active = selectedCat == cat.id;
+                return BouncyPressable(
+                  scale: 0.94,
+                  onTap: () => c.selectCategory(cat.id),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: active ? SonoraColors.textIvory : Colors.white.withValues(alpha: 0.09),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(
+                        color: active ? Colors.transparent : Colors.white.withValues(alpha: 0.14),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      cat.label,
+                      style: TextStyle(
+                        fontSize: 12.2,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                        color: active ? Colors.black : SonoraColors.textIvory,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
           const SizedBox(height: 16),
 
-          // Frosted Glass Hero Banner
-          GlassSurface(
-            radius: 24,
-            blur: 20,
-            opacity: 0.11,
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(color: preset.accentHover, shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 7),
-                    Text(greet['window']!, style: monoFont(size: 9.2, color: SonoraColors.amber, letterSpacing: 1.2)),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(greet['greeting']!, style: displayFont(size: 38)),
-                const SizedBox(height: 4),
-                const Text(
-                  'Play any Hindi or English track — SONORA automatically builds a matching same-vibe Up Next playlist.',
-                  style: TextStyle(color: SonoraColors.textSand, fontSize: 12.8, height: 1.38),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    BouncyPressable(
-                      onTap: () {
-                        final target = forYou.isNotEmpty ? forYou.first : kStudioTracks.first;
-                        c.playTrack(target);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: SonoraColors.textIvory,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.play_arrow_rounded, size: 20, color: Colors.black),
-                            SizedBox(width: 4),
-                            Text('Play My Vibe', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w700, fontSize: 13)),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    BouncyPressable(
-                      onTap: () => onNavigateTab(1),
-                      child: FrostedCard(
-                        radius: 99,
-                        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.search_rounded, size: 17, color: SonoraColors.textIvory),
-                            SizedBox(width: 5),
-                            Text('Search', style: TextStyle(color: SonoraColors.textIvory, fontWeight: FontWeight.w600, fontSize: 13)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          if (c.feedsLoading && hindi.isEmpty && english.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 28),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-
-          if (c.feedsError != null && hindi.isEmpty && english.isEmpty) ...[
-            FrostedCard(
-              radius: 14,
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(child: Text(c.feedsError!, style: const TextStyle(color: SonoraColors.textSand, fontSize: 12))),
-                  TextButton(onPressed: c.loadAllHomeFeeds, child: const Text('Retry')),
-                ],
+          // Filtered category view when user picks Bollywood / Hollywood / Tamil / etc.
+          if (selectedCat != 'all') ...[
+            if (c.categoryLoading)
+              const Padding(padding: EdgeInsets.symmetric(vertical: 42), child: Center(child: CircularProgressIndicator()))
+            else ...[
+              SectionHeader(
+                title: '${kMusicCategories.firstWhere((e) => e.id == selectedCat).label} Original Hits',
+                tag: '${c.activeCategoryTracks.length} SONGS',
               ),
-            ),
-            const SizedBox(height: 16),
-          ],
+              const SizedBox(height: 10),
+              ...c.activeCategoryTracks.map((t) => TrackRowWidget(track: t, controller: c)),
+            ],
+          ] else ...[
+            if (c.feedsLoading && c.indiaTop.isEmpty)
+              const Padding(padding: EdgeInsets.symmetric(vertical: 38), child: Center(child: CircularProgressIndicator())),
 
-          // Quick Picks 2-Column Grid
-          const SectionHeader(title: 'Quick Picks', tag: 'ONE-TAP VIBE'),
-          const SizedBox(height: 10),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-              childAspectRatio: 3.1,
-            ),
-            itemCount: quickPool.length,
-            itemBuilder: (_, i) {
-              final t = quickPool[i];
-              final active = c.currentTrack?.id == t.id;
-              return BouncyPressable(
-                scale: 0.96,
-                onTap: () => c.playTrack(t),
-                child: FrostedCard(
-                  radius: 13,
-                  padding: const EdgeInsets.all(6),
-                  color: active ? preset.accent : Colors.white,
-                  borderColor: active ? preset.accentHover.withValues(alpha: 0.65) : null,
-                  child: Row(
-                    children: [
-                      TrackCover(track: t, size: 42, radius: 9),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          t.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.4, fontWeight: FontWeight.w600, height: 1.15),
-                        ),
-                      ),
-                    ],
-                  ),
+            if (c.feedsError != null && c.indiaTop.isEmpty) ...[
+              FrostedCard(
+                radius: 14,
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(c.feedsError!, style: const TextStyle(color: SonoraColors.textSand, fontSize: 12.2))),
+                    TextButton(onPressed: c.loadAllHomeFeeds, child: const Text('Retry')),
+                  ],
                 ),
-              );
-            },
-          ),
-          const SizedBox(height: 22),
+              ),
+              const SizedBox(height: 16),
+            ],
 
-          // Personalized Silent Taste Engine Recommendations
-          const SectionHeader(title: 'Made for Your Vibe', tag: 'AUTO LEARNED'),
-          const SizedBox(height: 8),
-          _carousel(forYou, c),
-          const SizedBox(height: 22),
+            // Spotify-style 2-Column Quick Access Grid
+            if (quickPool.isNotEmpty) ...[
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                  childAspectRatio: 3.15,
+                ),
+                itemCount: quickPool.length,
+                itemBuilder: (_, i) {
+                  final t = quickPool[i];
+                  final active = c.currentTrack?.id == t.id;
+                  return BouncyPressable(
+                    scale: 0.96,
+                    onTap: () => c.playTrack(t),
+                    child: FrostedCard(
+                      radius: 10,
+                      padding: const EdgeInsets.only(right: 8),
+                      color: active ? preset.accent : Colors.white,
+                      borderColor: active ? preset.accentHover : Colors.white.withValues(alpha: 0.09),
+                      child: Row(
+                        children: [
+                          TrackCover(track: t, size: 52, radius: 9),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              t.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11.8, fontWeight: FontWeight.w600, height: 1.15),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 22),
+            ],
 
-          // Bollywood & Hindi Trending
-          if (hindi.isNotEmpty) ...[
-            const SectionHeader(title: 'Trending Bollywood & Hindi', tag: 'HINDI LIVE'),
-            const SizedBox(height: 8),
-            _carousel(hindi, c),
-            const SizedBox(height: 22),
+            if (c.indiaTop.isNotEmpty) ...[
+              const SectionHeader(title: 'Top India Original Charts', tag: 'LIVE #1–20'),
+              const SizedBox(height: 10),
+              _carousel(c.indiaTop, c),
+              const SizedBox(height: 22),
+            ],
+
+            if (c.bollywoodHits.isNotEmpty) ...[
+              const SectionHeader(title: 'Bollywood Originals', tag: 'HINDI HITS'),
+              const SizedBox(height: 10),
+              _carousel(c.bollywoodHits, c),
+              const SizedBox(height: 22),
+            ],
+
+            if (c.hollywoodHits.isNotEmpty) ...[
+              const SectionHeader(title: 'Hollywood & US Hits', tag: 'TOP CHARTS'),
+              const SizedBox(height: 10),
+              _carousel(c.hollywoodHits, c),
+              const SizedBox(height: 22),
+            ],
+
+            if (c.internationalHits.isNotEmpty) ...[
+              const SectionHeader(title: 'International Hits', tag: 'UK & GLOBAL'),
+              const SizedBox(height: 10),
+              _carousel(c.internationalHits, c),
+              const SizedBox(height: 22),
+            ],
+
+            if (c.punjabiHits.isNotEmpty) ...[
+              const SectionHeader(title: 'Punjabi Blockbusters', tag: 'DESI HEAT'),
+              const SizedBox(height: 10),
+              _carousel(c.punjabiHits, c),
+              const SizedBox(height: 22),
+            ],
+
+            if (c.southHits.isNotEmpty) ...[
+              const SectionHeader(title: 'Tamil, Telugu & Malayalam', tag: 'SOUTH CINEMA'),
+              const SizedBox(height: 10),
+              _carousel(c.southHits, c),
+              const SizedBox(height: 22),
+            ],
+
+            if (c.regionalMore.isNotEmpty) ...[
+              const SectionHeader(title: 'Marathi, Bengali & Haryanvi', tag: 'REGIONAL'),
+              const SizedBox(height: 10),
+              _carousel(c.regionalMore, c),
+              const SizedBox(height: 22),
+            ],
+
+            if (c.kpopHits.isNotEmpty) ...[
+              const SectionHeader(title: 'K-Pop & Asia Charts', tag: 'KOREA TOP'),
+              const SizedBox(height: 10),
+              _carousel(c.kpopHits, c),
+              const SizedBox(height: 22),
+            ],
+
+            if (!c.youtubeFullSearchEnabled)
+              const FrostedCard(
+                radius: 14,
+                padding: EdgeInsets.all(14),
+                child: Text(
+                  'Honest Playback Note: Songs shown above are 100% original studio releases with 600×600 HD covers and official 30s HQ audio previews. Tap "Full · YT Music" or "Full · Spotify" in the player for full length — or add a free server YOUTUBE_API_KEY for full-length in-app playback.',
+                  style: TextStyle(color: SonoraColors.textMuted, fontSize: 11.4, height: 1.45),
+                ),
+              ),
           ],
-
-          // English & Global Trending
-          if (english.isNotEmpty) ...[
-            const SectionHeader(title: 'Trending English & Global', tag: 'WORLDWIDE'),
-            const SizedBox(height: 8),
-            _carousel(english, c),
-            const SizedBox(height: 22),
-          ],
-
-          // Punjabi & Desi
-          if (punjabi.isNotEmpty) ...[
-            const SectionHeader(title: 'Punjabi & Desi Hits', tag: 'FRESH'),
-            const SizedBox(height: 8),
-            _carousel(punjabi, c),
-            const SizedBox(height: 22),
-          ],
-
-          // Chill & Lo-Fi
-          if (chill.isNotEmpty) ...[
-            const SectionHeader(title: 'Chill & Late Night', tag: 'LO-FI'),
-            const SizedBox(height: 8),
-            _carousel(chill, c),
-            const SizedBox(height: 22),
-          ],
-
-          // Verified Free Offline Downloads
-          if (freeDls.isNotEmpty) ...[
-            const SectionHeader(title: 'Free Offline Downloads', tag: 'ARTIST ALLOWED', tagColor: Color(0xFF9BE0E1)),
-            const SizedBox(height: 8),
-            _carousel(freeDls, c),
-            const SizedBox(height: 22),
-          ],
-
-          // YouTube Share-to-SONORA Importer
-          YouTubeImporterCard(controller: c),
-          const SizedBox(height: 6),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              'Tip: YouTube ya YouTube Music app se Share → SONORA tap karo aur seedha yahan chalao.',
-              style: TextStyle(fontSize: 11.3, color: SonoraColors.textMuted),
-            ),
-          ),
-          const SizedBox(height: 22),
-
-          const SectionHeader(title: 'Offline Studio Masters', tag: 'BUILT-IN'),
-          const SizedBox(height: 8),
-          ...kStudioTracks.map((t) => TrackRowWidget(track: t, controller: c)),
         ],
       ),
     );

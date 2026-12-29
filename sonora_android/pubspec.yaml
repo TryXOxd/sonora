@@ -1,7 +1,7 @@
 name: sonora_android
-description: "SONORA — Frosted-glass native Android music streaming, smart vibe radio & offline downloads."
+description: "SONORA — Original Bollywood, Hollywood, International & Regional music streaming."
 publish_to: 'none'
-version: 2.2.0+4
+version: 2.3.0+5
 
 environment:
   sdk: ^3.7.0
