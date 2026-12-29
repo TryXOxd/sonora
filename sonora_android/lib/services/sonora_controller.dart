@@ -76,6 +76,11 @@ class SonoraController extends ChangeNotifier {
   bool _pauseHistory = false;
   bool _serverYoutubeEnabled = false;
   String _userYouTubeApiKey = ''; // BYOK — stored strictly on this phone!
+  List<String> _ytCandidateIds = [];
+  int _ytCandidateIndex = 0;
+  SonoraTrack? _ytSourceTrack;
+  int _playRequestSeq = 0;
+  int _lastPreviewHintMs = 0;
 
   // Theme & Taste personalization
   String _accentPresetId = kSonoraPresets.first.id;
@@ -415,6 +420,7 @@ class SonoraController extends ChangeNotifier {
             if (vid.length == 11) {
               return YouTubeLookupResult(
                 videoId: vid,
+                candidateVideoIds: [vid],
                 channelTitle: row['artist']?.toString() ?? track.artist,
                 durationMs: (row['durationMs'] as num?)?.toInt() ?? track.durationMs,
               );
@@ -639,6 +645,25 @@ class SonoraController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  String _formatYtError(int code) {
+    switch (code) {
+      case 153:
+        return 'YouTube Error 153 (app referrer blocked). Tap Retry or YT Music.';
+      case 150:
+      case 101:
+      case 152:
+        return 'YouTube Error $code — label blocked embed on all uploads. Tap YT Music.';
+      case 100:
+        return 'YouTube Error 100 — video removed or private.';
+      case 5:
+        return 'YouTube Error 5 — WebView player error. Try Retry or YT Music.';
+      case 2:
+        return 'YouTube Error 2 — invalid video ID.';
+      default:
+        return 'YouTube Error $code — could not play embed. Tap YT Music.';
+    }
+  }
+
   void handleYouTubeBridgeMessage(String raw) {
     if (_currentTrack?.isYouTube != true) return;
     try {
@@ -650,6 +675,11 @@ class SonoraController extends ChangeNotifier {
           _isPlaying = true;
           _isBuffering = false;
           _errorMessage = null;
+          final activeId = _currentTrack?.youtubeVideoId;
+          final src = _ytSourceTrack;
+          if (activeId != null && src != null) {
+            unawaited(_ytApi.promoteCandidate(src, activeId));
+          }
           notifyListeners();
         } else if (code == 2) {
           _isPlaying = false;
@@ -673,9 +703,22 @@ class SonoraController extends ChangeNotifier {
           }
         }
       } else if (type == 'error') {
+        final code = (msg['code'] as num?)?.toInt() ?? -1;
+        if (_ytCandidateIndex + 1 < _ytCandidateIds.length) {
+          _ytCandidateIndex += 1;
+          final nextVid = _ytCandidateIds[_ytCandidateIndex];
+          _currentTrack = _currentTrack!.copyWith(youtubeVideoId: nextVid);
+          _isBuffering = true;
+          _errorMessage = null;
+          notifyListeners();
+          onYouTubeCommand?.call('load', {'videoId': nextVid, 'startSeconds': 0});
+          onToast?.call('Trying alternate official upload (${_ytCandidateIndex + 1}/${_ytCandidateIds.length})…');
+          return;
+        }
         _isPlaying = false;
         _isBuffering = false;
-        _errorMessage = 'Video owner blocked embedding — try next song or YT Music.';
+        _errorMessage = _formatYtError(code);
+        onToast?.call(_errorMessage!);
         notifyListeners();
       }
     } catch (_) {}
@@ -713,12 +756,18 @@ class SonoraController extends ChangeNotifier {
     int startMs = 0,
     bool userSkippedPrevious = false,
   }) async {
+    final seq = ++_playRequestSeq;
     if (_currentTrack != null && _currentTrack!.id != rawTrack.id) {
       _recordCurrentHistory(skipped: userSkippedPrevious);
     }
 
     final dlRec = downloads.getRecord(rawTrack.id);
     SonoraTrack track = (dlRec != null && File(dlRec.localPath).existsSync()) ? dlRec.track : rawTrack;
+
+    // Reset previous YouTube candidate list while loading next track
+    _ytCandidateIds = [];
+    _ytCandidateIndex = 0;
+    _ytSourceTrack = null;
 
     // Show immediate loading feedback while resolving full-length official YouTube stream
     _currentTrack = track;
@@ -728,14 +777,28 @@ class SonoraController extends ChangeNotifier {
 
     if (track.isPreview && fullModeActive) {
       final hit = await _tryResolveFullTrack(track);
+      if (seq != _playRequestSeq) return; // User tapped another track while resolving
       if (hit != null) {
+        _ytSourceTrack = track;
+        _ytCandidateIds = hit.candidateVideoIds.isNotEmpty ? List<String>.from(hit.candidateVideoIds) : [hit.videoId];
+        _ytCandidateIndex = 0;
         track = track.copyWith(
           sourceType: SonoraSourceType.youtubeEmbed,
-          youtubeVideoId: hit.videoId,
+          youtubeVideoId: _ytCandidateIds.first,
           durationMs: hit.durationMs,
         );
+      } else {
+        onToast?.call('No embeddable YouTube match found — playing 30s preview.');
+      }
+    } else if (track.isPreview && !fullModeActive) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - _lastPreviewHintMs > 60000) {
+        _lastPreviewHintMs = now;
+        onToast?.call('30s preview — Settings → Unlock Full-Length Songs me free YouTube API key daalo.');
       }
     }
+
+    if (seq != _playRequestSeq) return;
 
     if (contextQueue != null && contextQueue.isNotEmpty) {
       _queue = List<SonoraTrack>.from(contextQueue);
@@ -769,6 +832,7 @@ class SonoraController extends ChangeNotifier {
       try {
         await _audioHandler.pause();
       } catch (_) {}
+      // If the WebView surface is already mounted, load immediately; otherwise _YouTubeWebViewSurface loads initialVideoId on mount.
       onYouTubeCommand?.call('load', {'videoId': track.youtubeVideoId, 'startSeconds': startMs / 1000.0});
       onYouTubeCommand?.call('volume', (_volume * 100).round());
       notifyListeners();

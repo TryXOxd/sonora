@@ -112,8 +112,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 6),
               Text(
                 c.hasUserApiKey
-                    ? 'Personal key saved on this phone (${c.userApiKeyMasked}). Every original song auto-plays full length via the official YouTube player with 7-day caching.'
-                    : 'Paste your free Google Cloud YouTube Data API v3 key once here (stored ONLY on your phone — zero server permissions needed). In Console set Application restrictions → None, API restrictions → YouTube Data API v3.',
+                    ? 'Personal key saved on this phone (${c.userApiKeyMasked}). Every original song auto-plays full length via the official YouTube player with smart multi-upload fallback & 7-day caching.'
+                    : 'Paste your free Google Cloud YouTube Data API v3 key once here (stored ONLY on your phone — zero server permissions). In Console: 1) Enable "YouTube Data API v3" in Library, 2) Set Application restrictions → None, 3) API restrictions → YouTube Data API v3.',
                 style: const TextStyle(fontSize: 11.7, color: SonoraColors.textSand, height: 1.42),
               ),
               const SizedBox(height: 12),
@@ -193,7 +193,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('SONORA v2.4.0', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                    const Text('SONORA v2.4.1', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
                     Text('Display unlocked: ${c.refreshRateHz.round()} Hz (max 165 Hz)', style: const TextStyle(fontSize: 11.4, color: Color(0xFF9BE0E1))),
                   ],
                 ),

@@ -5,10 +5,12 @@ import '../models/sonora_models.dart';
 
 class YouTubeLookupResult {
   final String videoId;
+  final List<String> candidateVideoIds;
   final String channelTitle;
   final int durationMs;
   const YouTubeLookupResult({
     required this.videoId,
+    required this.candidateVideoIds,
     required this.channelTitle,
     required this.durationMs,
   });
@@ -17,9 +19,9 @@ class YouTubeLookupResult {
 /// Official YouTube Data API v3 Bring-Your-Own-Key (BYOK) resolver.
 /// The key lives ONLY on the user's own device (SharedPreferences) and is never
 /// bundled in the APK, committed to git, or sent to any third-party server.
-/// Caches resolved video IDs for 7 days so the free 10,000 units/day quota goes far.
+/// Caches ranked embeddable video candidates for 7 days to preserve daily quota.
 class YouTubeApiService {
-  static const _cachePrefsKey = 'yt_resolved_cache_v1';
+  static const _cachePrefsKey = 'yt_resolved_cache_v2';
   static const _cacheTtlMs = 7 * 24 * 60 * 60 * 1000;
   static const _ytIdRe = r'^[A-Za-z0-9_-]{11}$';
 
@@ -46,7 +48,6 @@ class YouTubeApiService {
   Future<void> _persistCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      // Keep cache bounded to 300 entries
       if (_cache.length > 300) {
         final keys = _cache.keys.take(_cache.length - 300).toList();
         for (final k in keys) {
@@ -61,64 +62,115 @@ class YouTubeApiService {
     _cache.clear();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_cachePrefsKey);
+    await prefs.remove('yt_resolved_cache_v1');
   }
 
-  /// Validates the user's YouTube Data API v3 key with a cheap 1-result check.
+  String _cacheKey(SonoraTrack track) => '${track.title}::${track.artist}'.toLowerCase().trim();
+
+  /// Promotes a candidate ID that actually started playing (`state == 1`) to #1 in cache.
+  Future<void> promoteCandidate(SonoraTrack track, String workingVideoId) async {
+    if (!RegExp(_ytIdRe).hasMatch(workingVideoId)) return;
+    await _ensureCacheLoaded();
+    final k = _cacheKey(track);
+    final hit = _cache[k];
+    if (hit == null) return;
+    final list = (hit['vids'] as List<dynamic>? ?? const []).map((e) => e.toString()).where((id) => RegExp(_ytIdRe).hasMatch(id)).toList();
+    if (list.isNotEmpty && list.first == workingVideoId) return;
+    list.remove(workingVideoId);
+    list.insert(0, workingVideoId);
+    _cache[k] = {
+      ...hit,
+      'vid': workingVideoId,
+      'vids': list,
+      'exp': DateTime.now().millisecondsSinceEpoch + _cacheTtlMs,
+    };
+    await _persistCache();
+  }
+
+  /// Validates the user's YouTube Data API v3 key with a cheap 1-unit call.
   Future<String?> validateKey(String apiKey) async {
     final key = apiKey.trim();
-    if (key.length < 20) return 'Key looks too short — copy the full API key from Google Cloud Console.';
+    if (key.length < 20) return 'Key looks too short — copy the full API key (starts with AIza...) from Google Cloud Console.';
     try {
-      final uri = Uri.parse(
-        'https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${Uri.encodeQueryComponent(key)}',
-      );
-      final resp = await http.get(uri).timeout(const Duration(seconds: 8));
+      final uri = Uri.https('www.googleapis.com', '/youtube/v3/videos', {
+        'part': 'id',
+        'id': 'dQw4w9WgXcQ',
+        'key': key,
+      });
+      final resp = await http.get(uri).timeout(const Duration(seconds: 9));
       if (resp.statusCode == 200) return null;
       final body = jsonDecode(resp.body) as Map<String, dynamic>?;
       final msg = ((body?['error'] as Map<String, dynamic>?)?['message'] ?? 'HTTP ${resp.statusCode}').toString();
+      final lower = msg.toLowerCase();
+      if (lower.contains('not been used') || lower.contains('disabled')) {
+        return 'Enable "YouTube Data API v3" in Google Cloud Console → APIs & Services → Library, wait 1 min, then retry.';
+      }
+      if (lower.contains('referer') || lower.contains('blocked') || lower.contains('android')) {
+        return 'Key restriction blocked this phone: set Application restrictions → None in Console and retry.';
+      }
       return 'Google API rejected this key: $msg';
     } catch (_) {
       return 'Network error while verifying key. Check internet and try again.';
     }
   }
 
-  /// Resolves the best official full-length embeddable music video for an original track.
+  /// Resolves up to 6 ranked, embeddable, full-length YouTube candidates for an original track.
   Future<YouTubeLookupResult?> resolveTrack(SonoraTrack track, String apiKey) async {
     final key = apiKey.trim();
     if (key.isEmpty) return null;
     await _ensureCacheLoaded();
 
-    final cacheKey = '${track.title}::${track.artist}'.toLowerCase().trim();
-    final hit = _cache[cacheKey];
+    final k = _cacheKey(track);
+    final hit = _cache[k];
     if (hit != null && ((hit['exp'] as num?)?.toInt() ?? 0) > DateTime.now().millisecondsSinceEpoch) {
-      final vid = hit['vid']?.toString() ?? '';
-      if (RegExp(_ytIdRe).hasMatch(vid)) {
+      final vids = (hit['vids'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .where((id) => RegExp(_ytIdRe).hasMatch(id))
+          .toList();
+      final primary = hit['vid']?.toString() ?? (vids.isNotEmpty ? vids.first : '');
+      if (RegExp(_ytIdRe).hasMatch(primary)) {
+        if (!vids.contains(primary)) vids.insert(0, primary);
         return YouTubeLookupResult(
-          videoId: vid,
+          videoId: primary,
+          candidateVideoIds: vids,
           channelTitle: hit['ch']?.toString() ?? track.artist,
           durationMs: (hit['dur'] as num?)?.toInt() ?? track.durationMs,
         );
       }
     }
 
-    final cleanTitle = track.title.replaceAll(RegExp(r'\(From.*?\)', caseSensitive: false), '').trim();
+    final cleanTitle = track.title
+        .replaceAll(RegExp(r'\(From.*?\)', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[.*?\]'), '')
+        .trim();
     final primaryArtist = track.artist.split(RegExp(r',|&|feat\.', caseSensitive: false)).first.trim();
-    final q = '$cleanTitle $primaryArtist official audio';
+    // Avoid over-constraining query with "official audio" since Topic/lyrical uploads are often the embeddable ones.
+    final q = '$cleanTitle $primaryArtist';
 
     final searchUri = Uri.https('www.googleapis.com', '/youtube/v3/search', {
       'part': 'snippet',
       'type': 'video',
       'videoEmbeddable': 'true',
       'videoCategoryId': '10',
-      'maxResults': '6',
+      'maxResults': '10',
       'q': q,
       'key': key,
     });
 
-    final resp = await http.get(searchUri).timeout(const Duration(seconds: 9));
+    final resp = await http.get(searchUri).timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) {
-      throw Exception(resp.statusCode == 403
-          ? 'YouTube API quota reached or key restricted (set Application restrictions to None).'
-          : 'YouTube API error (${resp.statusCode}).');
+      String detail = '';
+      try {
+        final b = jsonDecode(resp.body) as Map<String, dynamic>?;
+        detail = ((b?['error'] as Map<String, dynamic>?)?['message'] ?? '').toString();
+      } catch (_) {}
+      if (resp.statusCode == 403 && detail.toLowerCase().contains('quota')) {
+        throw Exception('YouTube API daily quota reached (10,000 units/day). Resets tomorrow.');
+      }
+      if (resp.statusCode == 403) {
+        throw Exception('YouTube API key blocked (403). Check Application restrictions → None & API enabled.');
+      }
+      throw Exception('YouTube API error (${resp.statusCode})${detail.isNotEmpty ? ': $detail' : ''}.');
     }
 
     final rawItems = ((jsonDecode(resp.body) as Map<String, dynamic>)['items'] as List<dynamic>? ?? const [])
@@ -126,40 +178,66 @@ class YouTubeApiService {
         .toList();
     if (rawItems.isEmpty) return null;
 
-    // Score candidates to pick the real official studio upload over covers/shorts/reaction videos
-    rawItems.sort((a, b) => _scoreCandidate(b, cleanTitle, primaryArtist).compareTo(_scoreCandidate(a, cleanTitle, primaryArtist)));
-    final chosen = rawItems.first;
-    final vid = (chosen['id'] as Map<String, dynamic>?)?['videoId']?.toString() ?? '';
-    if (!RegExp(_ytIdRe).hasMatch(vid)) return null;
-    final channel = (chosen['snippet'] as Map<String, dynamic>?)?['channelTitle']?.toString() ?? track.artist;
+    final itemById = <String, Map<String, dynamic>>{};
+    for (final item in rawItems) {
+      final vid = (item['id'] as Map<String, dynamic>?)?['videoId']?.toString() ?? '';
+      if (RegExp(_ytIdRe).hasMatch(vid)) itemById.putIfAbsent(vid, () => item);
+    }
+    if (itemById.isEmpty) return null;
 
-    int durMs = track.durationMs;
+    // 1 single batch quota unit verifies status.embeddable, region blocks, and full-length duration for ALL candidates!
+    final embeddableMeta = <String, Map<String, dynamic>>{};
     try {
       final vUri = Uri.https('www.googleapis.com', '/youtube/v3/videos', {
-        'part': 'contentDetails',
-        'id': vid,
+        'part': 'contentDetails,status',
+        'id': itemById.keys.join(','),
         'key': key,
       });
-      final vResp = await http.get(vUri).timeout(const Duration(seconds: 6));
+      final vResp = await http.get(vUri).timeout(const Duration(seconds: 7));
       if (vResp.statusCode == 200) {
         final vItems = (jsonDecode(vResp.body) as Map<String, dynamic>)['items'] as List<dynamic>? ?? const [];
-        if (vItems.isNotEmpty) {
-          final iso = ((vItems.first as Map<String, dynamic>)['contentDetails'] as Map<String, dynamic>?)?['duration']?.toString() ?? '';
-          final parsed = _parseIsoDurationMs(iso);
-          if (parsed > 20000) durMs = parsed;
+        for (final raw in vItems.whereType<Map<String, dynamic>>()) {
+          final id = raw['id']?.toString() ?? '';
+          final status = raw['status'] as Map<String, dynamic>? ?? const {};
+          if (status['embeddable'] == false) continue;
+          final cd = raw['contentDetails'] as Map<String, dynamic>? ?? const {};
+          final blocked = ((cd['regionRestriction'] as Map<String, dynamic>?)?['blocked'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString().toUpperCase())
+              .toSet();
+          if (blocked.contains('IN')) continue;
+          final durMs = _parseIsoDurationMs(cd['duration']?.toString() ?? '');
+          // Skip teasers/shorts (< 45s) and long jukeboxes (> 12 min)
+          if (durMs > 0 && (durMs < 45000 || durMs > 720000)) continue;
+          embeddableMeta[id] = {'dur': durMs > 0 ? durMs : track.durationMs};
         }
       }
     } catch (_) {}
 
-    _cache[cacheKey] = {
-      'vid': vid,
+    final validIds = embeddableMeta.isNotEmpty ? embeddableMeta.keys.toList() : itemById.keys.toList();
+    validIds.sort((a, b) => _scoreCandidate(itemById[b]!, cleanTitle, primaryArtist).compareTo(_scoreCandidate(itemById[a]!, cleanTitle, primaryArtist)));
+
+    final topIds = validIds.take(6).toList();
+    if (topIds.isEmpty) return null;
+    final bestId = topIds.first;
+    final bestItem = itemById[bestId]!;
+    final channel = (bestItem['snippet'] as Map<String, dynamic>?)?['channelTitle']?.toString() ?? track.artist;
+    final durMs = (embeddableMeta[bestId]?['dur'] as int?) ?? (track.durationMs > 45000 ? track.durationMs : 210000);
+
+    _cache[k] = {
+      'vid': bestId,
+      'vids': topIds,
       'ch': channel,
       'dur': durMs,
       'exp': DateTime.now().millisecondsSinceEpoch + _cacheTtlMs,
     };
     await _persistCache();
 
-    return YouTubeLookupResult(videoId: vid, channelTitle: channel, durationMs: durMs);
+    return YouTubeLookupResult(
+      videoId: bestId,
+      candidateVideoIds: topIds,
+      channelTitle: channel,
+      durationMs: durMs,
+    );
   }
 
   int _scoreCandidate(Map<String, dynamic> item, String title, String artist) {
@@ -168,23 +246,26 @@ class YouTubeApiService {
     final ch = (snip['channelTitle'] ?? '').toString().toLowerCase();
     int score = 0;
 
-    if (RegExp(r't-series|sony music|zee music|yrf|saregama|tips|vevo|speed records|universal|warner|atlantic|topic$').hasMatch(ch)) {
-      score += 45;
+    // "- Topic" auto-generated official audio channels usually embed cleanly & play full studio master audio
+    if (ch.endsWith('- topic')) score += 50;
+    if (RegExp(r't-series|sony music|zee music|yrf|saregama|tips|vevo|speed records|universal|warner|atlantic|desimusicfactory|white hill|jjust|panorama|ishtar|aditya music').hasMatch(ch)) {
+      score += 42;
     }
-    if (ch.contains(artist.toLowerCase()) && artist.length >= 3) score += 25;
+    if (artist.length >= 3 && ch.contains(artist.toLowerCase())) score += 24;
     if (t.contains('official audio')) score += 28;
-    if (t.contains('official video') || t.contains('official music video')) score += 20;
-    if (t.contains('lyrical') || t.contains('lyrics')) score += 14;
-    if (t.contains(title.toLowerCase()) && title.length >= 3) score += 18;
-    if (RegExp(r'\bcover\b|reaction|karaoke|instrumental|slowed|reverb|8d|ringtone|status|shorts|#shorts').hasMatch(t)) {
-      score -= 40;
+    if (t.contains('full audio') || t.contains('full song')) score += 24;
+    if (t.contains('lyrical') || t.contains('lyrics')) score += 22;
+    if (t.contains('official video') || t.contains('official music video')) score += 16;
+    if (title.length >= 3 && t.contains(title.toLowerCase())) score += 20;
+    if (RegExp(r'\bcover\b|reaction|karaoke|instrumental|slowed|reverb|8d|ringtone|status|shorts|#shorts|teaser|trailer|promo|mashup|remix|dj ').hasMatch(t)) {
+      score -= 45;
     }
     return score;
   }
 
   int _parseIsoDurationMs(String iso) {
     final m = RegExp(r'^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$').firstMatch(iso);
-    if (m == null) return 210000;
+    if (m == null) return 0;
     final h = int.tryParse(m.group(1) ?? '0') ?? 0;
     final min = int.tryParse(m.group(2) ?? '0') ?? 0;
     final s = int.tryParse(m.group(3) ?? '0') ?? 0;

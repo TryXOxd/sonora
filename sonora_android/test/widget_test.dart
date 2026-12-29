@@ -3,6 +3,7 @@ import 'package:sonora_android/data/catalog.dart';
 import 'package:sonora_android/models/sonora_models.dart';
 import 'package:sonora_android/services/download_manager.dart';
 import 'package:sonora_android/services/vibe_engine.dart';
+import 'package:sonora_android/services/youtube_api_service.dart';
 
 void main() {
   test('formatMs and formatBytes format cleanly', () {
@@ -147,5 +148,19 @@ void main() {
     expect(recs.first.id, 't1');
     final desi = VibeEngine.buildTasteMix('desi', pool, const {});
     expect(desi.any((t) => t.id == 'h1'), isTrue);
+  });
+
+  test('YouTubeApiService rejects short keys and YouTubeLookupResult retains fallback candidates', () async {
+    final svc = YouTubeApiService();
+    final err = await svc.validateKey('short');
+    expect(err, isNotNull);
+    const res = YouTubeLookupResult(
+      videoId: 'abc12345678',
+      candidateVideoIds: ['abc12345678', 'xyz98765432'],
+      channelTitle: 'T-Series',
+      durationMs: 240000,
+    );
+    expect(res.candidateVideoIds.length, 2);
+    expect(res.candidateVideoIds.first, res.videoId);
   });
 }
