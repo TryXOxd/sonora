@@ -1,10 +1,12 @@
 import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:marquee/marquee.dart';
 import '../data/catalog.dart';
 import '../models/sonora_models.dart';
 import '../services/sonora_controller.dart';
 import '../theme/sonora_theme.dart';
+import 'glass_widgets.dart';
 import 'track_row.dart';
 
 class OrbitRingPainter extends CustomPainter {
@@ -17,16 +19,16 @@ class OrbitRingPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2 - 8;
     final bgPaint = Paint()
-      ..color = const Color(0x22F4F0E8)
+      ..color = Colors.white.withValues(alpha: 0.14)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 4;
+      ..strokeWidth = 3.8;
     canvas.drawCircle(center, radius, bgPaint);
 
     final fgPaint = Paint()
       ..shader = LinearGradient(colors: [accent, SonoraColors.textIvory])
           .createShader(Rect.fromCircle(center: center, radius: radius))
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 4.6
+      ..strokeWidth = 4.5
       ..strokeCap = StrokeCap.round;
 
     canvas.drawArc(
@@ -52,24 +54,23 @@ class OrbitPlayerSheet extends StatefulWidget {
   State<OrbitPlayerSheet> createState() => _OrbitPlayerSheetState();
 }
 
-class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
-  late int _tab; // 0 Player, 1 EQ, 2 Lyrics, 3 Queue, 4 Assistant
-  final _promptCtrl = TextEditingController();
-  bool _aiBusy = false;
-  Map<String, dynamic>? _aiReply;
-
+class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> with SingleTickerProviderStateMixin {
+  late int _tab; // 0 Player, 1 Up Next (Vibe Queue), 2 EQ, 3 Lyrics
+  late final AnimationController _spinCtrl;
   String? _lastCoverKey;
   Color _dynamicTint = const Color(0xFF281620);
 
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 4);
+    _tab = widget.initialTab.clamp(0, 3);
+    _spinCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 26));
+    if (widget.controller.isPlaying) _spinCtrl.repeat();
   }
 
   @override
   void dispose() {
-    _promptCtrl.dispose();
+    _spinCtrl.dispose();
     super.dispose();
   }
 
@@ -87,26 +88,13 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
       );
       if (mounted) {
         setState(() {
-          _dynamicTint = Color.lerp(scheme.primary, Colors.black, 0.58) ?? const Color(0xFF281620);
+          _dynamicTint = Color.lerp(scheme.primary, Colors.black, 0.55) ?? const Color(0xFF281620);
         });
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _dynamicTint = Color.lerp(widget.controller.preset.accent, Colors.black, 0.65)!);
+        setState(() => _dynamicTint = Color.lerp(widget.controller.preset.accent, Colors.black, 0.62)!);
       }
-    }
-  }
-
-  Future<void> _ask() async {
-    final p = _promptCtrl.text.trim();
-    if (p.isEmpty || _aiBusy) return;
-    setState(() => _aiBusy = true);
-    final res = await widget.controller.askAssistant(p);
-    if (mounted) {
-      setState(() {
-        _aiReply = res;
-        _aiBusy = false;
-      });
     }
   }
 
@@ -119,70 +107,105 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
         final track = c.currentTrack;
         if (track == null) return const SizedBox.shrink();
         _updateDynamicPalette(track);
-        final progress = c.positionMs / c.durationMs;
+
+        if (c.isPlaying && !_spinCtrl.isAnimating) {
+          _spinCtrl.repeat();
+        } else if (!c.isPlaying && _spinCtrl.isAnimating) {
+          _spinCtrl.stop();
+        }
+
         final isLiked = c.likedIds.contains(track.id);
         final accent = c.preset.accentHover;
 
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 520),
-          curve: Curves.easeOutCubic,
-          height: MediaQuery.of(context).size.height * 0.92,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              stops: const [0.0, 0.52, 1.0],
-              colors: [_dynamicTint, const Color(0xFF0B0B10), c.amoledBlack ? Colors.black : SonoraColors.bgVoid],
-            ),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            border: const Border(top: BorderSide(color: SonoraColors.borderStrong)),
-          ),
-          child: SafeArea(
-            child: Column(
+        return ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.93,
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                const SizedBox(height: 10),
-                Container(width: 42, height: 4, decoration: BoxDecoration(color: const Color(0x44F4F0E8), borderRadius: BorderRadius.circular(9))),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 10, 6),
-                  child: Row(
+                // Blurred artwork frosted glass canvas
+                RepaintBoundary(
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: ['Player', 'EQ', 'Lyrics', 'Queue', 'Assistant'].asMap().entries.map((e) {
-                              final active = _tab == e.key;
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ChoiceChip(
-                                  label: Text(e.value, style: const TextStyle(fontSize: 12)),
-                                  selected: active,
-                                  selectedColor: c.preset.soft,
-                                  backgroundColor: const Color(0x5513131B),
-                                  onSelected: (_) => setState(() => _tab = e.key),
-                                ),
-                              );
-                            }).toList(),
+                      track.isNetworkCover
+                          ? Image.network(track.coverPath, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Image.asset('assets/images/nocturne_hero.jpg', fit: BoxFit.cover))
+                          : Image.asset(track.coverPath, fit: BoxFit.cover),
+                      BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 46, sigmaY: 46),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 450),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: const [0.0, 0.55, 1.0],
+                              colors: [
+                                _dynamicTint.withValues(alpha: 0.72),
+                                const Color(0xCC09090F),
+                                (c.amoledBlack ? Colors.black : const Color(0xFF06060A)).withValues(alpha: 0.96),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 28, color: SonoraColors.textIvory),
-                        onPressed: () => Navigator.of(context).pop(),
                       ),
                     ],
                   ),
                 ),
-                Expanded(
-                  child: _tab == 0
-                      ? _buildPlayer(c, track, progress, isLiked, accent)
-                      : _tab == 1
-                          ? _buildEqualizer(c, track, accent)
-                          : _tab == 2
-                              ? _buildLyrics(c, track)
-                              : _tab == 3
+
+                SafeArea(
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 10),
+                      Container(width: 44, height: 4, decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(9))),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 10, 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: ['Player', 'Up Next', 'EQ', 'Lyrics'].asMap().entries.map((e) {
+                                    final active = _tab == e.key;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: ChoiceChip(
+                                        label: Text(e.value, style: const TextStyle(fontSize: 12)),
+                                        selected: active,
+                                        selectedColor: Colors.white.withValues(alpha: 0.22),
+                                        backgroundColor: Colors.white.withValues(alpha: 0.07),
+                                        side: BorderSide(color: active ? Colors.white.withValues(alpha: 0.35) : Colors.white.withValues(alpha: 0.12)),
+                                        onSelected: (_) => setState(() => _tab = e.key),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30, color: SonoraColors.textIvory),
+                              onPressed: () => Navigator.of(context).pop(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          switchInCurve: Curves.easeOutCubic,
+                          child: _tab == 0
+                              ? _buildPlayer(c, track, isLiked, accent)
+                              : _tab == 1
                                   ? _buildQueue(c)
-                                  : _buildAssistant(c),
+                                  : _tab == 2
+                                      ? _buildEqualizer(c, track, accent)
+                                      : _buildLyrics(c, track),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -192,70 +215,118 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
     );
   }
 
-  Widget _buildPlayer(SonoraController c, SonoraTrack track, double progress, bool isLiked, Color accent) {
+  Widget _buildPlayer(SonoraController c, SonoraTrack track, bool isLiked, Color accent) {
+    final isDownloaded = c.downloads.isDownloaded(track.id);
+    final isDownloading = c.downloads.isDownloading(track.id);
+    final dlProg = c.downloads.activeProgress[track.id] ?? 0;
+
     return ListView(
+      key: const ValueKey('tab-player'),
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
       children: [
         Center(
           child: SizedBox(
-            width: 248,
-            height: 248,
-            child: CustomPaint(
-              painter: OrbitRingPainter(progress, accent),
+            width: 262,
+            height: 262,
+            child: ValueListenableBuilder<int>(
+              valueListenable: c.positionMsNotifier,
+              builder: (_, posMs, child) => CustomPaint(
+                painter: OrbitRingPainter(posMs / c.durationMs, accent),
+                child: child,
+              ),
               child: Center(
-                child: TrackCover(track: track, size: 196, radius: 98),
+                child: RotationTransition(
+                  turns: _spinCtrl,
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.28),
+                          blurRadius: 36,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: TrackCover(track: track, size: 204, radius: 102),
+                  ),
+                ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
         SizedBox(
           height: 40,
           child: track.title.length > 22
               ? Marquee(
                   text: track.title,
-                  style: displayFont(size: 31),
+                  style: displayFont(size: 32),
                   scrollAxis: Axis.horizontal,
                   blankSpace: 48,
                   velocity: 28,
                   pauseAfterRound: const Duration(seconds: 2),
                 )
-              : Text(track.title, textAlign: TextAlign.center, style: displayFont(size: 31)),
+              : Text(track.title, textAlign: TextAlign.center, style: displayFont(size: 32)),
         ),
         const SizedBox(height: 4),
         Text(
-          '${track.artist} · ${track.album}',
+          '${track.artist} · ${track.genre}',
           textAlign: TextAlign.center,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: SonoraColors.textSand, fontSize: 13.5),
         ),
         const SizedBox(height: 6),
-        Text(
-          '${track.sourceLabel} · ${track.isYouTube ? 'Adaptive bitrate · Visible player' : 'Background & Lock-Screen Ready · 5-Band EQ'}',
-          textAlign: TextAlign.center,
-          style: monoFont(size: 10, color: SonoraColors.textMuted),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+            ),
+            child: Text(
+              '${isDownloaded ? 'OFFLINE SAVED' : track.sourceLabel}${c.autoVibeQueue && !track.isYouTube ? ' · AUTO VIBE RADIO' : ''}',
+              style: monoFont(size: 9.2, color: SonoraColors.textIvory, letterSpacing: 0.8),
+            ),
+          ),
         ),
         if (c.errorMessage != null) ...[
           const SizedBox(height: 10),
           Text(c.errorMessage!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFF3BCC2), fontSize: 12)),
         ],
         const SizedBox(height: 14),
-        Slider(
-          value: c.positionMs.toDouble().clamp(0, c.durationMs.toDouble()),
-          min: 0,
-          max: c.durationMs.toDouble(),
-          onChanged: (v) => c.seekTo(v.round()),
-        ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(formatMs(c.positionMs), style: monoFont(size: 11)),
-            if (c.isBuffering) Text('BUFFERING…', style: monoFont(size: 9.5, color: accent)),
-            Text(formatMs(c.durationMs), style: monoFont(size: 11)),
-          ],
+
+        // 120-160fps smooth ValueListenable seek bar (zero full-tree rebuilds!)
+        ValueListenableBuilder<int>(
+          valueListenable: c.positionMsNotifier,
+          builder: (_, posMs, __) {
+            final maxDur = c.durationMs.toDouble();
+            return Column(
+              children: [
+                Slider(
+                  value: posMs.toDouble().clamp(0, maxDur),
+                  min: 0,
+                  max: maxDur,
+                  onChanged: (v) => c.seekTo(v.round()),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(formatMs(posMs), style: monoFont(size: 11, color: SonoraColors.textSand)),
+                    if (c.isBuffering) Text('BUFFERING…', style: monoFont(size: 9.5, color: accent)),
+                    Text(formatMs(c.durationMs), style: monoFont(size: 11, color: SonoraColors.textSand)),
+                  ],
+                ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 10),
+
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
@@ -263,22 +334,32 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
               icon: Icon(Icons.shuffle_rounded, color: c.shuffle ? accent : SonoraColors.textSand),
               onPressed: c.toggleShuffle,
             ),
-            IconButton(icon: const Icon(Icons.skip_previous_rounded, size: 34), onPressed: c.prevTrack),
-            InkWell(
+            BouncyPressable(
+              onTap: c.prevTrack,
+              child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.skip_previous_rounded, size: 36)),
+            ),
+            BouncyPressable(
+              scale: 0.90,
               onTap: c.togglePlay,
-              borderRadius: BorderRadius.circular(99),
               child: Container(
-                width: 68,
-                height: 68,
-                decoration: const BoxDecoration(color: SonoraColors.textIvory, shape: BoxShape.circle),
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: SonoraColors.textIvory,
+                  shape: BoxShape.circle,
+                  boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.42), blurRadius: 24)],
+                ),
                 child: Icon(
                   c.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  color: SonoraColors.bgVoid,
-                  size: 36,
+                  color: Colors.black,
+                  size: 38,
                 ),
               ),
             ),
-            IconButton(icon: const Icon(Icons.skip_next_rounded, size: 34), onPressed: c.nextTrack),
+            BouncyPressable(
+              onTap: c.nextTrack,
+              child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.skip_next_rounded, size: 36)),
+            ),
             IconButton(
               icon: Icon(
                 c.repeat == SonoraRepeatMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
@@ -288,37 +369,46 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
             ),
           ],
         ),
-        const SizedBox(height: 14),
-        // BlackHole quick action row
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            IconButton(
-              tooltip: 'Like',
-              onPressed: () => c.toggleLike(track.id),
-              icon: Icon(isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: isLiked ? accent : SonoraColors.textSand),
-            ),
-            IconButton(
-              tooltip: 'Add to playlist',
-              onPressed: () => showAddToPlaylistSheet(context, c, track),
-              icon: const Icon(Icons.playlist_add_rounded, color: SonoraColors.textSand),
-            ),
-            IconButton(
-              tooltip: 'Pin moment',
-              onPressed: () {
-                c.addBookmark(track, 'Orbit pin @ ${formatMs(c.positionMs)}');
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Moment bookmarked')));
-              },
-              icon: const Icon(Icons.bookmark_add_outlined, color: SonoraColors.amber),
-            ),
-            IconButton(
-              tooltip: 'Share',
-              onPressed: () => c.shareTrack(track),
-              icon: const Icon(Icons.share_rounded, color: SonoraColors.textSand),
-            ),
-          ],
+        const SizedBox(height: 16),
+
+        // Frosted action strip
+        FrostedCard(
+          radius: 18,
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              IconButton(
+                tooltip: 'Like',
+                onPressed: () => c.toggleLike(track.id),
+                icon: Icon(isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: isLiked ? accent : SonoraColors.textIvory),
+              ),
+              if (isDownloading)
+                SizedBox(width: 24, height: 24, child: CircularProgressIndicator(value: dlProg, strokeWidth: 2.4, color: accent))
+              else
+                IconButton(
+                  tooltip: isDownloaded ? 'Saved offline' : 'Download offline',
+                  onPressed: isDownloaded ? null : () => c.downloadTrack(track),
+                  icon: Icon(
+                    isDownloaded ? Icons.offline_pin_rounded : Icons.download_rounded,
+                    color: isDownloaded ? const Color(0xFF9BE0E1) : SonoraColors.textIvory,
+                  ),
+                ),
+              IconButton(
+                tooltip: 'Add to playlist',
+                onPressed: () => showAddToPlaylistSheet(context, c, track),
+                icon: const Icon(Icons.playlist_add_rounded, color: SonoraColors.textIvory),
+              ),
+              IconButton(
+                tooltip: 'Share',
+                onPressed: () => c.shareTrack(track),
+                icon: const Icon(Icons.share_rounded, color: SonoraColors.textIvory),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
+
         Row(
           children: [
             const Icon(Icons.speed_rounded, size: 16, color: SonoraColors.textMuted),
@@ -337,15 +427,73 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
         Wrap(
           spacing: 8,
           runSpacing: 8,
+          alignment: WrapAlignment.center,
           children: [
             ActionChip(label: Text(c.loopA == null ? 'Set A' : 'A ${formatMs(c.loopA!)}'), onPressed: c.setLoopA),
             ActionChip(label: Text(c.loopB == null ? 'Set B' : 'B ${formatMs(c.loopB!)}'), onPressed: c.setLoopB),
             if (c.loopA != null || c.loopB != null) ActionChip(label: const Text('Clear A-B'), onPressed: c.clearLoop),
             ActionChip(label: const Text('Sleep 15m'), onPressed: () => c.setSleepTimer(15)),
             ActionChip(label: const Text('Sleep 30m'), onPressed: () => c.setSleepTimer(30)),
-            ActionChip(label: const Text('Sleep 60m'), onPressed: () => c.setSleepTimer(60)),
             if (c.sleepEndsAt != null) ActionChip(label: const Text('Cancel Sleep'), onPressed: () => c.setSleepTimer(null)),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQueue(SonoraController c) {
+    return Column(
+      key: const ValueKey('tab-queue'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Smart Same-Vibe Queue', style: displayFont(size: 22)),
+                    Text(
+                      c.autoVibeQueue ? 'Auto-matching language, genre & feel' : 'Manual queue order',
+                      style: const TextStyle(fontSize: 11.5, color: SonoraColors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(value: c.autoVibeQueue, onChanged: c.setAutoVibeQueue),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ReorderableListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            itemCount: c.queue.length,
+            onReorder: c.reorderQueue,
+            itemBuilder: (_, i) {
+              final t = c.queue[i];
+              final isCurr = c.currentTrack?.id == t.id;
+              return ListTile(
+                key: ValueKey('${t.id}-$i'),
+                tileColor: isCurr ? Colors.white.withValues(alpha: 0.14) : Colors.transparent,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                leading: TrackCover(track: t, size: 44, radius: 9),
+                title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  t.reason != null ? '${t.artist} · ${t.reason}' : '${t.artist} · ${t.sourceLabel}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.2, color: SonoraColors.textMuted),
+                ),
+                onTap: () => c.playPlaylistOrder(c.queue, i),
+                trailing: IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18, color: SonoraColors.textMuted),
+                  onPressed: () => c.removeFromQueue(i),
+                ),
+              );
+            },
+          ),
         ),
       ],
     );
@@ -354,6 +502,7 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
   Widget _buildEqualizer(SonoraController c, SonoraTrack track, Color accent) {
     final labels = ['60 Hz', '230 Hz', '910 Hz', '3.6 kHz', '14 kHz'];
     return ListView(
+      key: const ValueKey('tab-eq'),
       padding: const EdgeInsets.all(20),
       children: [
         Row(
@@ -380,7 +529,7 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
               border: Border.all(color: const Color(0x55C88A5B)),
             ),
             child: const Text(
-              'Hardware EQ applies to Audius streams, Phone Local songs, and Studio tracks. YouTube IFrame does not allow DSP access.',
+              'Hardware EQ applies to Audius, Offline Downloads, Phone Local & Studio audio. YouTube IFrame does not allow DSP access.',
               style: TextStyle(color: Color(0xFFF2CAA6), fontSize: 12, height: 1.4),
             ),
           ),
@@ -391,37 +540,29 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
               .map((p) => ChoiceChip(
                     label: Text(p.label, style: const TextStyle(fontSize: 12)),
                     selected: c.eqPresetId == p.id,
-                    selectedColor: c.preset.soft,
+                    selectedColor: Colors.white.withValues(alpha: 0.22),
                     onSelected: (_) => c.applyEqPreset(p),
                   ))
               .toList(),
         ),
-        const SizedBox(height: 20),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
-          decoration: BoxDecoration(
-            color: const Color(0x880C0C12),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: SonoraColors.borderHairline),
-          ),
+        const SizedBox(height: 18),
+        FrostedCard(
+          radius: 20,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: List.generate(5, (i) {
               final val = c.eqNormalized[i];
+              final db = ((val - 0.5) * 24).round();
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('${((val - 0.5) * 24).round() >= 0 ? '+' : ''}${((val - 0.5) * 24).round()}dB', style: monoFont(size: 9.5, color: accent)),
+                  Text('${db >= 0 ? '+' : ''}${db}dB', style: monoFont(size: 9.5, color: accent)),
                   SizedBox(
                     height: 170,
                     child: RotatedBox(
                       quarterTurns: 3,
-                      child: Slider(
-                        value: val,
-                        min: 0,
-                        max: 1,
-                        onChanged: (v) => c.setEqBandGain(i, v),
-                      ),
+                      child: Slider(value: val, min: 0, max: 1, onChanged: (v) => c.setEqBandGain(i, v)),
                     ),
                   ),
                   Text(labels[i], style: monoFont(size: 9.5, color: SonoraColors.textSand)),
@@ -437,137 +578,44 @@ class _OrbitPlayerSheetState extends State<OrbitPlayerSheet> {
   Widget _buildLyrics(SonoraController c, SonoraTrack track) {
     if (track.lyrics.isEmpty) {
       return const Padding(
+        key: ValueKey('tab-lyrics-empty'),
         padding: EdgeInsets.all(24),
         child: Text(
-          'No licensed synchronized lyrics are attached to this track. SONORA never scrapes unauthorized lyric websites. Use Pin Moment or Music Journal for notes!',
+          'No licensed synchronized lyrics attached to this track yet. SONORA never scrapes unauthorized lyric sites.',
           style: TextStyle(color: SonoraColors.textMuted, height: 1.5),
         ),
       );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.all(20),
-      itemCount: track.lyrics.length,
-      itemBuilder: (_, i) {
-        final line = track.lyrics[i];
-        final next = i + 1 < track.lyrics.length ? track.lyrics[i + 1] : null;
-        final active = c.positionMs >= line.startMs && (next == null || c.positionMs < next.startMs);
-        return InkWell(
-          onTap: () => c.seekTo(line.startMs),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: 44, child: Text(formatMs(line.startMs), style: monoFont(size: 10.5))),
-                Expanded(
-                  child: Text(
-                    line.text,
-                    style: displayFont(size: active ? 25 : 20, color: active ? SonoraColors.textIvory : SonoraColors.textMuted),
+    return ValueListenableBuilder<int>(
+      key: const ValueKey('tab-lyrics'),
+      valueListenable: c.positionMsNotifier,
+      builder: (_, posMs, __) => ListView.builder(
+        padding: const EdgeInsets.all(20),
+        itemCount: track.lyrics.length,
+        itemBuilder: (_, i) {
+          final line = track.lyrics[i];
+          final next = i + 1 < track.lyrics.length ? track.lyrics[i + 1] : null;
+          final active = posMs >= line.startMs && (next == null || posMs < next.startMs);
+          return InkWell(
+            onTap: () => c.seekTo(line.startMs),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 44, child: Text(formatMs(line.startMs), style: monoFont(size: 10.5))),
+                  Expanded(
+                    child: Text(
+                      line.text,
+                      style: displayFont(size: active ? 25 : 20, color: active ? SonoraColors.textIvory : SonoraColors.textMuted),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildQueue(SonoraController c) {
-    return ReorderableListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      itemCount: c.queue.length,
-      onReorder: c.reorderQueue,
-      itemBuilder: (_, i) {
-        final t = c.queue[i];
-        final isCurr = c.currentTrack?.id == t.id;
-        return ListTile(
-          key: ValueKey('${t.id}-$i'),
-          tileColor: isCurr ? c.preset.soft : Colors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          leading: TrackCover(track: t, size: 42, radius: 8),
-          title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
-          subtitle: Text('${t.artist} · ${t.sourceLabel}', style: const TextStyle(fontSize: 11.2, color: SonoraColors.textMuted)),
-          onTap: () => c.playTrack(t),
-          trailing: IconButton(
-            icon: const Icon(Icons.close_rounded, size: 18, color: SonoraColors.textMuted),
-            onPressed: () => c.removeFromQueue(i),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildAssistant(SonoraController c) {
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Text('Grounded Music Assistant', style: displayFont(size: 26)),
-        const SizedBox(height: 4),
-        Text(
-          'Mode: ${c.assistantMode == 'llm' ? 'AI Provider' : 'Rule Engine'} · Only returns real tracks from your SONORA catalog.',
-          style: const TextStyle(color: SonoraColors.textMuted, fontSize: 12),
-        ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: ['Rainy night baarish', 'Subah calm acoustic', 'Electronic energy', 'Nocturne ambient']
-              .map((q) => ActionChip(label: Text(q, style: const TextStyle(fontSize: 11.5)), onPressed: () => _promptCtrl.text = q))
-              .toList(),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _promptCtrl,
-                decoration: const InputDecoration(hintText: 'Describe a mood or moment…'),
-                onSubmitted: (_) => _ask(),
+                ],
               ),
             ),
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _aiBusy ? null : _ask,
-              style: FilledButton.styleFrom(backgroundColor: c.preset.accent, padding: const EdgeInsets.all(14)),
-              child: _aiBusy
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: SonoraColors.textIvory))
-                  : const Icon(Icons.send_rounded, size: 18),
-            ),
-          ],
-        ),
-        if (_aiReply != null) ...[
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: SonoraColors.bgAbyss,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: SonoraColors.borderHairline),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(_aiReply!['message'] as String? ?? '', style: const TextStyle(fontSize: 13.5)),
-                const SizedBox(height: 10),
-                ...((_aiReply!['picks'] as List<dynamic>? ?? []).map((p) {
-                  final map = p as Map<String, dynamic>;
-                  final tid = map['trackId'] as String?;
-                  final found = c.tracks.where((t) => t.id == tid).firstOrNull;
-                  return ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.play_arrow_rounded, color: c.preset.accentHover),
-                    title: Text(map['title'] as String? ?? '', style: const TextStyle(fontSize: 13)),
-                    subtitle: Text(map['reason'] as String? ?? '', style: const TextStyle(fontSize: 11, color: SonoraColors.textMuted)),
-                    onTap: found != null ? () => c.playTrack(found) : null,
-                  );
-                })),
-              ],
-            ),
-          ),
-        ],
-      ],
+          );
+        },
+      ),
     );
   }
 }

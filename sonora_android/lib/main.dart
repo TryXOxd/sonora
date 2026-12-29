@@ -2,14 +2,14 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:marquee/marquee.dart';
-import 'screens/discover_atlas_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/search_screen.dart';
-import 'screens/sound_dna_screen.dart';
+import 'screens/settings_screen.dart';
 import 'services/sonora_audio_handler.dart';
 import 'services/sonora_controller.dart';
 import 'theme/sonora_theme.dart';
+import 'widgets/glass_widgets.dart';
 import 'widgets/orbit_player_sheet.dart';
 import 'widgets/track_row.dart';
 import 'widgets/youtube_player_dock.dart';
@@ -20,10 +20,11 @@ Future<void> main() async {
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: SonoraColors.bgAbyss,
+      systemNavigationBarColor: Colors.transparent,
       systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
   SonoraAudioHandler handler;
   try {
@@ -102,8 +103,9 @@ class _SonoraShellState extends State<SonoraShell> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(msg),
-          backgroundColor: widget.controller.preset.bgSurface,
-          duration: const Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xEE181824),
+          duration: const Duration(seconds: 2),
         ),
       );
     };
@@ -123,57 +125,59 @@ class _SonoraShellState extends State<SonoraShell> {
     final c = widget.controller;
     final track = c.currentTrack;
     final preset = c.preset;
-    final bg = c.amoledBlack ? Colors.black : preset.bgVoid;
-    final navBg = c.amoledBlack ? const Color(0xFF060608) : preset.bgAbyss;
-    final progress = (c.positionMs / c.durationMs).clamp(0.0, 1.0);
+
+    final pages = [
+      HomeScreen(
+        controller: c,
+        onNavigateTab: (idx) => setState(() => _tab = idx),
+        onOpenOrbit: _openOrbit,
+      ),
+      SearchScreen(controller: c),
+      LibraryScreen(controller: c),
+      SettingsScreen(controller: c, onOpenOrbit: _openOrbit),
+    ];
 
     return Scaffold(
-      backgroundColor: bg,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Expanded(
-              child: IndexedStack(
-                index: _tab,
-                children: [
-                  HomeScreen(
-                    controller: c,
-                    onNavigateTab: (idx) => setState(() => _tab = idx),
-                    onOpenOrbit: _openOrbit,
-                  ),
-                  SearchScreen(controller: c),
-                  DiscoverAtlasScreen(controller: c),
-                  LibraryScreen(controller: c),
-                  SoundDnaScreen(controller: c, onOpenOrbit: _openOrbit),
-                ],
+      backgroundColor: c.amoledBlack ? Colors.black : const Color(0xFF06060A),
+      body: AuroraAmbientBackdrop(
+        accent: preset.accent,
+        amoled: c.amoledBlack,
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Animated screen switcher (smooth 120-160fps cross-fade + subtle scale)
+              Expanded(
+                child: IndexedStack(
+                  index: _tab,
+                  children: pages.asMap().entries.map((e) {
+                    final active = _tab == e.key;
+                    return AnimatedOpacity(
+                      opacity: active ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: e.value,
+                    );
+                  }).toList(),
+                ),
               ),
-            ),
 
-            // Official YouTube visible dock (only shown when YouTube track active)
-            YouTubePlayerDock(controller: c),
+              // Official YouTube visible dock (paused automatically when hidden)
+              YouTubePlayerDock(controller: c),
 
-            // Swipe-Up Mini Player Capsule (BlackHole ergonomic signature!)
-            if (track != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: GestureDetector(
-                  onVerticalDragEnd: (details) {
-                    if ((details.primaryVelocity ?? 0) < -180) {
-                      _openOrbit(initialTab: 0);
-                    }
-                  },
-                  child: Material(
-                    color: preset.bgSurface,
-                    borderRadius: BorderRadius.circular(16),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
+              // Floating Frosted-Glass Mini Player Capsule
+              if (track != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+                  child: RepaintBoundary(
+                    child: GestureDetector(
+                      onVerticalDragEnd: (details) {
+                        if ((details.primaryVelocity ?? 0) < -180) _openOrbit(initialTab: 0);
+                      },
                       onTap: () => _openOrbit(initialTab: 0),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: SonoraColors.borderStrong),
-                        ),
+                      child: GlassSurface(
+                        radius: 20,
+                        blur: 22,
+                        opacity: 0.13,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -181,7 +185,7 @@ class _SonoraShellState extends State<SonoraShell> {
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                               child: Row(
                                 children: [
-                                  TrackCover(track: track, size: 44, radius: 9),
+                                  TrackCover(track: track, size: 44, radius: 11),
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Column(
@@ -206,27 +210,14 @@ class _SonoraShellState extends State<SonoraShell> {
                                         ),
                                         Row(
                                           children: [
-                                            Container(
-                                              width: 6,
-                                              height: 6,
-                                              decoration: BoxDecoration(
-                                                color: track.isYouTube
-                                                    ? SonoraColors.crimsonHover
-                                                    : track.isAudius
-                                                        ? SonoraColors.intelIris
-                                                        : track.isLocal
-                                                            ? SonoraColors.amber
-                                                            : SonoraColors.teal,
-                                                shape: BoxShape.circle,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 5),
+                                            EqualizerBars(playing: c.isPlaying, color: preset.accentHover, height: 10),
+                                            const SizedBox(width: 6),
                                             Expanded(
                                               child: Text(
                                                 '${track.artist} · ${track.sourceLabel}',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(fontSize: 11.2, color: SonoraColors.textMuted),
+                                                style: const TextStyle(fontSize: 11.1, color: SonoraColors.textSand),
                                               ),
                                             ),
                                           ],
@@ -234,28 +225,37 @@ class _SonoraShellState extends State<SonoraShell> {
                                       ],
                                     ),
                                   ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      c.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                      color: SonoraColors.textIvory,
-                                      size: 27,
+                                  BouncyPressable(
+                                    scale: 0.85,
+                                    onTap: c.togglePlay,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(6),
+                                      child: Icon(
+                                        c.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                        color: SonoraColors.textIvory,
+                                        size: 28,
+                                      ),
                                     ),
-                                    onPressed: c.togglePlay,
                                   ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(Icons.skip_next_rounded, color: SonoraColors.textSand, size: 24),
-                                    onPressed: c.nextTrack,
+                                  BouncyPressable(
+                                    scale: 0.85,
+                                    onTap: c.nextTrack,
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(6),
+                                      child: Icon(Icons.skip_next_rounded, color: SonoraColors.textIvory, size: 25),
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
-                            LinearProgressIndicator(
-                              value: progress,
-                              minHeight: 2.4,
-                              backgroundColor: const Color(0x22F4F0E8),
-                              color: preset.accentHover,
+                            ValueListenableBuilder<int>(
+                              valueListenable: c.positionMsNotifier,
+                              builder: (_, posMs, __) => LinearProgressIndicator(
+                                value: (posMs / c.durationMs).clamp(0.0, 1.0),
+                                minHeight: 2.4,
+                                backgroundColor: Colors.white.withValues(alpha: 0.12),
+                                color: preset.accentHover,
+                              ),
                             ),
                           ],
                         ),
@@ -263,28 +263,76 @@ class _SonoraShellState extends State<SonoraShell> {
                     ),
                   ),
                 ),
+
+              // Floating Frosted-Glass 4-Tab Pill Navigation Bar (DNA & Mood removed!)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: RepaintBoundary(
+                  child: GlassSurface(
+                    radius: 26,
+                    blur: 22,
+                    opacity: 0.12,
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _NavPillItem(icon: Icons.home_rounded, label: 'Home', active: _tab == 0, accent: preset.accentHover, onTap: () => setState(() => _tab = 0)),
+                        _NavPillItem(icon: Icons.search_rounded, label: 'Search', active: _tab == 1, accent: preset.accentHover, onTap: () => setState(() => _tab = 1)),
+                        _NavPillItem(icon: Icons.library_music_rounded, label: 'Library', active: _tab == 2, accent: preset.accentHover, onTap: () => setState(() => _tab = 2)),
+                        _NavPillItem(icon: Icons.tune_rounded, label: 'Settings', active: _tab == 3, accent: preset.accentHover, onTap: () => setState(() => _tab = 3)),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-          ],
+            ],
+          ),
         ),
       ),
-      bottomNavigationBar: Container(
+    );
+  }
+}
+
+class _NavPillItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final Color accent;
+  final VoidCallback onTap;
+
+  const _NavPillItem({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return BouncyPressable(
+      scale: 0.90,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        padding: EdgeInsets.symmetric(horizontal: active ? 16 : 12, vertical: 8),
         decoration: BoxDecoration(
-          color: navBg,
-          border: const Border(top: BorderSide(color: SonoraColors.borderHairline)),
+          color: active ? Colors.white.withValues(alpha: 0.18) : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          border: active ? Border.all(color: Colors.white.withValues(alpha: 0.24), width: 0.8) : null,
         ),
-        child: NavigationBar(
-          backgroundColor: navBg,
-          surfaceTintColor: Colors.transparent,
-          indicatorColor: preset.soft,
-          height: 66,
-          selectedIndex: _tab,
-          onDestinationSelected: (idx) => setState(() => _tab = idx),
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-            NavigationDestination(icon: Icon(Icons.search_rounded), selectedIcon: Icon(Icons.search_rounded), label: 'Search'),
-            NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore_rounded), label: 'Atlas'),
-            NavigationDestination(icon: Icon(Icons.library_music_outlined), selectedIcon: Icon(Icons.library_music_rounded), label: 'My Music'),
-            NavigationDestination(icon: Icon(Icons.tune_rounded), selectedIcon: Icon(Icons.tune_rounded), label: 'DNA'),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 21, color: active ? accent : SonoraColors.textSand),
+            if (active) ...[
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(fontSize: 12.2, fontWeight: FontWeight.w700, color: SonoraColors.textIvory),
+              ),
+            ],
           ],
         ),
       ),

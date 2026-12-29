@@ -53,9 +53,16 @@ class _YouTubeImporterCardState extends State<YouTubeImporterCard> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: SonoraColors.bgAbyss,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: SonoraColors.borderHairline),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.09),
+            Colors.white.withValues(alpha: 0.035),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.13), width: 0.85),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -16,6 +16,8 @@ class SonoraTrack {
   final SonoraSourceType sourceType;
   final String? assetAudioPath;
   final String? streamUrl;
+  final String? downloadUrl;
+  final bool isDownloadable;
   final String? localFilePath;
   final String? youtubeVideoId;
   final String coverPath;
@@ -23,6 +25,7 @@ class SonoraTrack {
   final int durationMs;
   final String genre;
   final String mood;
+  final String languageTag; // 'hindi' | 'punjabi' | 'english' | 'chill'
   final int bpm;
   final String musicalKey;
   final double energy;
@@ -42,6 +45,8 @@ class SonoraTrack {
     required this.sourceType,
     this.assetAudioPath,
     this.streamUrl,
+    this.downloadUrl,
+    this.isDownloadable = false,
     this.localFilePath,
     this.youtubeVideoId,
     required this.coverPath,
@@ -49,6 +54,7 @@ class SonoraTrack {
     required this.durationMs,
     required this.genre,
     required this.mood,
+    this.languageTag = 'english',
     this.bpm = 84,
     this.musicalKey = 'Auto',
     this.energy = 0.5,
@@ -65,13 +71,16 @@ class SonoraTrack {
   bool get isAudius => sourceType == SonoraSourceType.audiusStream;
   bool get isLocal => sourceType == SonoraSourceType.localFile;
   bool get supportsEqAndBackground => !isYouTube;
+  bool get canDownload =>
+      (isAudius && isDownloadable && downloadUrl != null && downloadUrl!.isNotEmpty) ||
+      sourceType == SonoraSourceType.direct;
 
   String get sourceLabel {
     switch (sourceType) {
       case SonoraSourceType.audiusStream:
         return 'AUDIUS';
       case SonoraSourceType.localFile:
-        return 'LOCAL';
+        return 'OFFLINE';
       case SonoraSourceType.youtubeEmbed:
         return 'YOUTUBE';
       case SonoraSourceType.direct:
@@ -79,21 +88,30 @@ class SonoraTrack {
     }
   }
 
-  SonoraTrack copyWith({String? reason, int? durationMs}) => SonoraTrack(
+  SonoraTrack copyWith({
+    String? reason,
+    int? durationMs,
+    String? localFilePath,
+    SonoraSourceType? sourceType,
+  }) =>
+      SonoraTrack(
         id: id,
         title: title,
         artist: artist,
         album: album,
-        sourceType: sourceType,
+        sourceType: sourceType ?? this.sourceType,
         assetAudioPath: assetAudioPath,
         streamUrl: streamUrl,
-        localFilePath: localFilePath,
+        downloadUrl: downloadUrl,
+        isDownloadable: isDownloadable,
+        localFilePath: localFilePath ?? this.localFilePath,
         youtubeVideoId: youtubeVideoId,
         coverPath: coverPath,
         isNetworkCover: isNetworkCover,
         durationMs: durationMs ?? this.durationMs,
         genre: genre,
         mood: mood,
+        languageTag: languageTag,
         bpm: bpm,
         musicalKey: musicalKey,
         energy: energy,
@@ -113,6 +131,8 @@ class SonoraTrack {
         'album': album,
         'sourceType': sourceType.name,
         'streamUrl': streamUrl,
+        'downloadUrl': downloadUrl,
+        'isDownloadable': isDownloadable,
         'localFilePath': localFilePath,
         'youtubeVideoId': youtubeVideoId,
         'coverPath': coverPath,
@@ -120,6 +140,9 @@ class SonoraTrack {
         'durationMs': durationMs,
         'genre': genre,
         'mood': mood,
+        'languageTag': languageTag,
+        'energy': energy,
+        'valence': valence,
         'attribution': attribution,
       };
 
@@ -136,6 +159,8 @@ class SonoraTrack {
       album: j['album'] as String? ?? 'Library',
       sourceType: st,
       streamUrl: j['streamUrl'] as String?,
+      downloadUrl: j['downloadUrl'] as String?,
+      isDownloadable: j['isDownloadable'] as bool? ?? false,
       localFilePath: j['localFilePath'] as String?,
       youtubeVideoId: j['youtubeVideoId'] as String?,
       coverPath: j['coverPath'] as String? ?? j['coverUrl'] as String? ?? 'assets/images/nocturne_hero.jpg',
@@ -143,6 +168,9 @@ class SonoraTrack {
       durationMs: (j['durationMs'] as num?)?.toInt() ?? 180000,
       genre: j['genre'] as String? ?? 'Discovery',
       mood: j['mood'] as String? ?? 'Calm',
+      languageTag: j['languageTag'] as String? ?? 'english',
+      energy: (j['energy'] as num?)?.toDouble() ?? 0.5,
+      valence: (j['valence'] as num?)?.toDouble() ?? 0.5,
       attribution: j['attribution'] as String? ?? 'SONORA Library',
     );
   }
@@ -161,14 +189,34 @@ class SonoraTrack {
         durationMs: (j['durationMs'] as num?)?.toInt() ?? 210000,
         genre: j['genre'] as String? ?? 'YouTube Discovery',
         mood: j['mood'] as String? ?? 'Nocturnal',
+        languageTag: inferLanguageTag(
+          j['title'] as String? ?? '',
+          j['artist'] as String? ?? '',
+          j['genre'] as String? ?? '',
+        ),
         attribution: j['attribution'] as String? ?? 'Official YouTube Player stream',
       );
+}
+
+String inferLanguageTag(String title, String artist, String genre) {
+  final hay = '$title $artist $genre'.toLowerCase();
+  if (RegExp(r'punjabi|bhangra|diljit|dhillon|sidhu|karan aujla|shubh|gurdas').hasMatch(hay)) {
+    return 'punjabi';
+  }
+  if (RegExp(r'bollywood|hindi|arijit|atif|jubin|shreya|kk\b|sonu nigam|pritam|rahman|tum hi|dil |pyaar|ishq|yaad|baarish|raat|shayad|kesariya|desh|desi').hasMatch(hay) &&
+      !hay.contains('hindia')) {
+    return 'hindi';
+  }
+  if (RegExp(r'lo-?fi|ambient|chill|study|sleep|piano|rain|meditation|instrumental').hasMatch(hay)) {
+    return 'chill';
+  }
+  return 'english';
 }
 
 class EqPreset {
   final String id;
   final String label;
-  final List<double> normalizedGains; // 0..1 mapped onto device min..max dB
+  final List<double> normalizedGains;
   const EqPreset(this.id, this.label, this.normalizedGains);
 }
 
@@ -213,7 +261,7 @@ class SonoraPlaylist {
 }
 
 class CollectionBlock {
-  final String type; // 'chapter' | 'note' | 'track'
+  final String type;
   final String? title;
   final String? text;
   final String? trackId;
@@ -246,7 +294,10 @@ class HistoryEntry {
   final String artist;
   final String genre;
   final String mood;
+  final String languageTag;
   final int msPlayed;
+  final int totalMs;
+  final bool skipped;
   final String playedAt;
 
   const HistoryEntry({
@@ -255,9 +306,14 @@ class HistoryEntry {
     required this.artist,
     required this.genre,
     required this.mood,
+    this.languageTag = 'english',
     required this.msPlayed,
+    this.totalMs = 180000,
+    this.skipped = false,
     required this.playedAt,
   });
+
+  double get completionRatio => totalMs <= 0 ? 0.5 : (msPlayed / totalMs).clamp(0.0, 1.0);
 
   Map<String, dynamic> toJson() => {
         'trackId': trackId,
@@ -265,7 +321,10 @@ class HistoryEntry {
         'artist': artist,
         'genre': genre,
         'mood': mood,
+        'languageTag': languageTag,
         'msPlayed': msPlayed,
+        'totalMs': totalMs,
+        'skipped': skipped,
         'playedAt': playedAt,
       };
 
@@ -273,10 +332,41 @@ class HistoryEntry {
         trackId: j['trackId'] as String,
         trackTitle: j['trackTitle'] as String,
         artist: j['artist'] as String,
-        genre: j['genre'] as String? ?? 'Ambient',
+        genre: j['genre'] as String? ?? 'Pop',
         mood: j['mood'] as String? ?? 'Calm',
+        languageTag: j['languageTag'] as String? ?? 'english',
         msPlayed: (j['msPlayed'] as num?)?.toInt() ?? 0,
+        totalMs: (j['totalMs'] as num?)?.toInt() ?? 180000,
+        skipped: j['skipped'] as bool? ?? false,
         playedAt: j['playedAt'] as String,
+      );
+}
+
+class DownloadedTrackRecord {
+  final SonoraTrack track;
+  final String localPath;
+  final int fileBytes;
+  final String downloadedAt;
+
+  const DownloadedTrackRecord({
+    required this.track,
+    required this.localPath,
+    required this.fileBytes,
+    required this.downloadedAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'track': track.toJson(),
+        'localPath': localPath,
+        'fileBytes': fileBytes,
+        'downloadedAt': downloadedAt,
+      };
+
+  factory DownloadedTrackRecord.fromJson(Map<String, dynamic> j) => DownloadedTrackRecord(
+        track: SonoraTrack.fromJson(j['track'] as Map<String, dynamic>),
+        localPath: j['localPath'] as String,
+        fileBytes: (j['fileBytes'] as num?)?.toInt() ?? 0,
+        downloadedAt: j['downloadedAt'] as String? ?? DateTime.now().toIso8601String(),
       );
 }
 
@@ -346,7 +436,7 @@ class JournalEntry {
         id: j['id'] as String,
         title: j['title'] as String,
         body: j['body'] as String,
-        moodTag: j['moodTag'] as String? ?? 'Nocturnal',
+        moodTag: j['moodTag'] as String? ?? 'Calm',
         trackTitle: j['trackTitle'] as String?,
         entryDate: j['entryDate'] as String,
       );

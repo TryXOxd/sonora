@@ -3,6 +3,7 @@ import '../data/catalog.dart';
 import '../models/sonora_models.dart';
 import '../services/sonora_controller.dart';
 import '../theme/sonora_theme.dart';
+import '../widgets/glass_widgets.dart';
 import '../widgets/track_row.dart';
 import '../widgets/youtube_importer_card.dart';
 
@@ -18,6 +19,7 @@ class _SearchScreenState extends State<SearchScreen> {
   final _queryCtrl = TextEditingController();
   String _query = '';
   bool _searchingOnline = false;
+  bool _freeOnly = false;
   String? _onlineErr;
   List<SonoraTrack> _onlineHits = [];
 
@@ -39,9 +41,9 @@ class _SearchScreenState extends State<SearchScreen> {
       _onlineErr = null;
     });
     try {
-      final hits = await widget.controller.searchAudius(q);
+      final hits = await widget.controller.searchAudius(q, freeDownloadsOnly: _freeOnly);
       if (mounted) setState(() => _onlineHits = hits);
-    } catch (e) {
+    } catch (_) {
       if (mounted) setState(() => _onlineErr = 'Could not reach Audius search. Check your internet connection.');
     } finally {
       if (mounted) setState(() => _searchingOnline = false);
@@ -51,18 +53,21 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final localHits = searchCatalogFuzzy(c.tracks, _query);
+    final localHits = searchCatalogFuzzy(c.tracks, _query)
+        .where((t) => !_freeOnly || t.isDownloadable || c.downloads.isDownloaded(t.id))
+        .toList();
     final preset = c.preset;
 
     return ListView(
+      physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
       children: [
-        Text('GLOBAL & LOCAL SEARCH', style: monoFont(size: 10, color: preset.accentHover, letterSpacing: 1.4)),
+        Text('SEARCH & STREAM', style: monoFont(size: 10, color: preset.accentHover, letterSpacing: 1.4)),
         const SizedBox(height: 4),
         Text('Find Any Song', style: displayFont(size: 32)),
         const SizedBox(height: 12),
 
-        // Unified Search Input (Live Audius + On-Device)
+        // Frosted search bar
         Row(
           children: [
             Expanded(
@@ -71,7 +76,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 onChanged: (v) => setState(() => _query = v),
                 onSubmitted: (_) => _runOnlineSearch(),
                 decoration: InputDecoration(
-                  hintText: 'Search songs, artists, "lofi", "arijit", "baarish"…',
+                  hintText: 'Arijit, Bollywood, Punjabi, Pop, Lo-Fi…',
                   prefixIcon: const Icon(Icons.search_rounded, color: SonoraColors.textMuted),
                   suffixIcon: _query.isNotEmpty
                       ? IconButton(
@@ -90,27 +95,47 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _searchingOnline ? null : () => _runOnlineSearch(),
-              style: FilledButton.styleFrom(
-                backgroundColor: preset.accent,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            BouncyPressable(
+              onTap: _searchingOnline ? null : () => _runOnlineSearch(),
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: preset.accent,
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                alignment: Alignment.center,
+                child: _searchingOnline
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: SonoraColors.textIvory))
+                    : const Text('Go', style: TextStyle(fontWeight: FontWeight.w700, color: SonoraColors.textIvory)),
               ),
-              child: _searchingOnline
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: SonoraColors.textIvory))
-                  : const Text('Search', style: TextStyle(fontWeight: FontWeight.w600)),
             ),
           ],
         ),
         const SizedBox(height: 10),
+        Row(
+          children: [
+            FilterChip(
+              visualDensity: VisualDensity.compact,
+              label: const Text('Free Downloads Only', style: TextStyle(fontSize: 11.5)),
+              selected: _freeOnly,
+              selectedColor: SonoraColors.tealSoft,
+              onSelected: (v) {
+                setState(() => _freeOnly = v);
+                if (_query.trim().isNotEmpty) _runOnlineSearch();
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 6,
           runSpacing: 6,
-          children: ['Lofi', 'Arijit', 'Ambient', 'Electronic', 'Acoustic', 'Piano', 'Baarish', 'Raat']
+          children: ['Arijit Singh', 'Bollywood', 'Punjabi', 'Hindi Lofi', 'English Pop', 'Hip-Hop', 'Remix', 'Acoustic']
               .map((chip) => ActionChip(
                     label: Text(chip, style: const TextStyle(fontSize: 11.5)),
-                    backgroundColor: preset.bgSurface,
+                    backgroundColor: Colors.white.withValues(alpha: 0.08),
+                    side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
                     onPressed: () => _runOnlineSearch(chip),
                   ))
               .toList(),
@@ -118,62 +143,41 @@ class _SearchScreenState extends State<SearchScreen> {
         const SizedBox(height: 16),
 
         if (_onlineErr != null) ...[
-          Container(
+          FrostedCard(
+            radius: 12,
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0x22D95360),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0x55D95360)),
-            ),
+            borderColor: const Color(0x55D95360),
             child: Text(_onlineErr!, style: const TextStyle(color: Color(0xFFF3BCC2), fontSize: 12)),
           ),
           const SizedBox(height: 12),
         ],
 
         if (_onlineHits.isNotEmpty) ...[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Audius Open Music Results', style: displayFont(size: 22)),
-              Text('${_onlineHits.length} LIVE', style: monoFont(size: 9.5, color: const Color(0xFFCBBFFF))),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ..._onlineHits.map((t) => TrackRowWidget(
-                track: t,
-                controller: c,
-                contextQueue: _onlineHits,
-              )),
+          SectionHeader(title: 'Audius Live Results', tag: '${_onlineHits.length} SONGS', tagColor: SonoraColors.intelIris),
+          const SizedBox(height: 8),
+          ..._onlineHits.map((t) => TrackRowWidget(track: t, controller: c)),
           const SizedBox(height: 18),
         ],
 
-        // Official YouTube Link Loader
         YouTubeImporterCard(controller: c),
         const SizedBox(height: 18),
 
-        // On-Device Library Filter
-        Text(
-          _query.trim().isEmpty
-              ? 'YOUR LIBRARY & CACHED TRACKS (${localHits.length})'
-              : 'LIBRARY MATCHES (${localHits.length})',
-          style: monoFont(size: 10, color: SonoraColors.textMuted, letterSpacing: 0.9),
+        SectionHeader(
+          title: _query.trim().isEmpty ? 'Library & Cached' : 'Library Matches',
+          tag: '${localHits.length} TRACKS',
         ),
         const SizedBox(height: 8),
         if (localHits.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: preset.bgAbyss,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: SonoraColors.borderHairline),
-            ),
-            child: const Text(
-              'No local match — press Search above for Audius full-length streaming or paste any YouTube link!',
+          const FrostedCard(
+            radius: 14,
+            padding: EdgeInsets.all(20),
+            child: Text(
+              'No local match — press Go for live Audius Hindi/English search or paste a YouTube link!',
               style: TextStyle(color: SonoraColors.textMuted, fontSize: 12.6, height: 1.45),
             ),
           )
         else
-          ...localHits.take(30).map((t) => TrackRowWidget(track: t, controller: c, contextQueue: localHits)),
+          ...localHits.take(30).map((t) => TrackRowWidget(track: t, controller: c)),
       ],
     );
   }
