@@ -94,16 +94,15 @@ jobs:
           - **Signing**: Debug-signed for direct sideloading (not Play Store signed)
 
           ### Highlights (${TAG})
-          - **100% Original Songs & 600×600 HD Covers**: Replaced random remixes/covers with live official charts & search across **Top India**, **Bollywood Originals**, **Hollywood & US**, **International / UK**, **Punjabi**, **Tamil**, **Telugu**, **Malayalam**, **Kannada**, **Bengali**, **Marathi**, **Haryanvi**, **Bhojpuri**, **Gujarati**, and **K-Pop**.
-          - **New Sculpted Frosted-Glass App Icon**: Custom-generated liquid obsidian & iridescent prism icon with Android 8+ adaptive icon support (\`mipmap-anydpi-v26\`).
-          - **Link-Pasting System Removed**: Clean Spotify / YouTube Music inspired frosted-glass layout — category filter pills, 2-column quick access grid, square-art carousels, and colorful **Browse All** search grid.
-          - **Smart Same-Vibe Auto Queue**: Playing any song automatically builds a matching regional/genre/energy Up Next queue.
-          - **120–160 Hz Smoothness**, **Drifting Aurora Backdrop**, **Blurred Cover Now Playing**, **5-Band Hardware EQ**, **Local Phone Music**, and **JSON Backup/Restore**.
+          - **Full-Length Original Songs via In-App BYOK Key (Zero Server Permissions!)**: Add your free Google Cloud **YouTube Data API v3** key right inside **Settings → Unlock Full-Length Songs** (stored ONLY on your phone, verified live, cached 7 days). Every Bollywood, Hollywood & regional original song then auto-plays **full-length** in the official visible YouTube player — zero link pasting, zero billing, zero server setup!
+          - **Midnight Aurora Editorial Glass Redesign**: Magazine **Spotlight Hero Card** (#1 live original track), **1-Tap Taste Mixes** (*Desi Heat*, *Late-Night Drive*, *Global Hits*, *South Cinema*), **Editorial Ranked Top 5 India Chart**, **Because You Played** dynamic shelf, and **Made for You** personalized carousels.
+          - **Complete Recommendation Manager**: Pick your **Preferred Languages** in Settings (Bollywood, Hollywood, Punjabi, Tamil, Telugu, Malayalam, Kannada, Bengali, Marathi, Haryanvi, Bhojpuri, Gujarati, K-Pop) + **Smart Same-Vibe Auto Queue** + silent completion/skip learning.
+          - **120–160 Hz Smoothness**, **Sculpted Liquid-Obsidian Adaptive Icon**, **Blurred Cover Now Playing**, **5-Band Hardware EQ**, **Local Phone Music**, and **JSON Backup/Restore**.
 
           ### Build Verification & Honest Notes
           - Built & verified by GitHub Actions (\`flutter analyze\`, \`flutter test\`, \`flutter build apk --release\`).
           - Not yet runtime-tested on a physical Android phone in this remote build environment.
-          - **Playback honesty**: Without a server \`YOUTUBE_API_KEY\`, original catalog songs play their **official 30-second HQ studio previews** in-app with one-tap **Full · YT Music** and **Full · Spotify** buttons in Now Playing. Adding a free \`YOUTUBE_API_KEY\` on the backend automatically unlocks full-length in-app YouTube playback with zero link pasting.
+          - **No keys bundled in APK**: Bring-your-own free YouTube Data API v3 key stays strictly on your device. Without a key, official **30s HQ studio previews** play with 1-tap **Full · YT Music** and **Full · Spotify** buttons.
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then

@@ -1,15 +1,11 @@
 import 'dart:math' as math;
 import '../models/sonora_models.dart';
 
-/// Silent on-device listening behavior & taste analyzer.
-/// Never displays "DNA" or "mood plane" screens — quietly learns what the user
-/// listens to (language, genre, artist) and how they listen (completions, skips,
-/// likes, time-of-day) to power "Made for Your Vibe" & same-vibe Up Next radio.
 class VibeProfile {
   final Map<String, double> languageScores;
   final Map<String, double> genreScores;
   final Map<String, double> artistScores;
-  final Map<String, double> trackPenalty; // skips lower score
+  final Map<String, double> trackPenalty;
   final double preferredEnergy;
   final int totalSessions;
 
@@ -29,8 +25,19 @@ class VibeProfile {
   }
 }
 
+class BecauseYouPlayedShelf {
+  final String seedTitle;
+  final List<SonoraTrack> tracks;
+  const BecauseYouPlayedShelf({required this.seedTitle, required this.tracks});
+}
+
 class VibeEngine {
-  static VibeProfile analyze(List<HistoryEntry> history, Set<String> likes, List<SonoraTrack> catalog) {
+  static VibeProfile analyze(
+    List<HistoryEntry> history,
+    Set<String> likes,
+    List<SonoraTrack> catalog, {
+    Set<String> preferredLanguages = const {},
+  }) {
     final byId = {for (final t in catalog) t.id: t};
     final langScores = <String, double>{};
     final genreScores = <String, double>{};
@@ -38,6 +45,11 @@ class VibeEngine {
     final penalties = <String, double>{};
     double energySum = 0;
     double energyWeight = 0;
+
+    // Explicit user language selections give a strong clean baseline
+    for (final lang in preferredLanguages) {
+      langScores[lang] = (langScores[lang] ?? 0) + 4.5;
+    }
 
     final nowHour = DateTime.now().hour;
 
@@ -48,13 +60,12 @@ class VibeEngine {
           : math.max(0.25, 1.0 - (DateTime.now().difference(playedAt).inDays / 30.0));
       final sameTimeBonus = playedAt != null && (playedAt.hour - nowHour).abs() <= 3 ? 1.25 : 1.0;
 
-      // How they listen: full completion rewards strongly, quick skip penalizes
       final ratio = h.completionRatio;
       final behaviorWeight = h.skipped || ratio < 0.20
           ? -0.85
           : ratio >= 0.70
-              ? 1.85
-              : 0.90;
+              ? 1.9
+              : 0.95;
 
       final w = behaviorWeight * recency * sameTimeBonus;
       final lang = h.languageTag.isNotEmpty ? h.languageTag : (byId[h.trackId]?.languageTag ?? 'english');
@@ -62,9 +73,7 @@ class VibeEngine {
       genreScores[h.genre] = (genreScores[h.genre] ?? 0) + w;
       artistScores[h.artist.toLowerCase()] = (artistScores[h.artist.toLowerCase()] ?? 0) + w;
 
-      if (behaviorWeight < 0) {
-        penalties[h.trackId] = (penalties[h.trackId] ?? 0) + 1.4;
-      }
+      if (behaviorWeight < 0) penalties[h.trackId] = (penalties[h.trackId] ?? 0) + 1.4;
 
       final tr = byId[h.trackId];
       if (tr != null && behaviorWeight > 0) {
@@ -83,7 +92,7 @@ class VibeEngine {
       energyWeight += 2.5;
     }
 
-    final targetEnergy = energyWeight > 0 ? (energySum / energyWeight).clamp(0.20, 0.85) : 0.52;
+    final targetEnergy = energyWeight > 0 ? (energySum / energyWeight).clamp(0.20, 0.85) : 0.54;
     return VibeProfile(
       languageScores: langScores,
       genreScores: genreScores,
@@ -94,41 +103,37 @@ class VibeEngine {
     );
   }
 
-  /// Personalized "Made for Your Vibe" recommendations shown on Home.
   static List<SonoraTrack> recommendForUser(
     List<SonoraTrack> pool,
     List<HistoryEntry> history,
     Set<String> likes, {
-    int limit = 14,
+    Set<String> preferredLanguages = const {},
+    int limit = 16,
   }) {
-    final profile = analyze(history, likes, pool);
+    final profile = analyze(history, likes, pool, preferredLanguages: preferredLanguages);
     final rng = math.Random();
-    final scored = pool.map((t) {
-      final langW = (profile.languageScores[t.languageTag] ?? 0).clamp(-2.0, 12.0) * 0.45;
-      final genW = (profile.genreScores[t.genre] ?? 0).clamp(-2.0, 10.0) * 0.40;
+    final scored = pool.where((t) => t.sourceType != SonoraSourceType.direct).map((t) {
+      final langW = (profile.languageScores[t.languageTag] ?? 0).clamp(-2.0, 14.0) * 0.48;
+      final genW = (profile.genreScores[t.genre] ?? 0).clamp(-2.0, 10.0) * 0.36;
       final artW = (profile.artistScores[t.artist.toLowerCase()] ?? 0).clamp(-2.0, 10.0) * 0.35;
-      final energyFit = (1.0 - (t.energy - profile.preferredEnergy).abs()) * 2.0;
+      final energyFit = (1.0 - (t.energy - profile.preferredEnergy).abs()) * 1.8;
       final likeBonus = likes.contains(t.id) ? 1.5 : 0.0;
       final skipPenalty = profile.trackPenalty[t.id] ?? 0.0;
-      final bollywoodBoost = history.isEmpty && (t.languageTag == 'hindi' || t.languageTag == 'punjabi') ? 1.2 : 0.0;
-      final jitter = rng.nextDouble() * 0.65;
-      final score = energyFit + langW + genW + artW + likeBonus + bollywoodBoost - skipPenalty + jitter;
+      final defaultIndiaBoost = (history.isEmpty && preferredLanguages.isEmpty && (t.languageTag == 'hindi' || t.languageTag == 'punjabi')) ? 1.6 : 0.0;
+      final jitter = rng.nextDouble() * 0.55;
+      final score = energyFit + langW + genW + artW + likeBonus + defaultIndiaBoost - skipPenalty + jitter;
 
       String reason;
       if (likes.contains(t.id)) {
-        reason = 'Because you loved it';
+        reason = 'Because you liked it';
+      } else if (preferredLanguages.contains(t.languageTag)) {
+        reason = 'From your ${_langLabel(t.languageTag)} taste';
       } else if ((profile.artistScores[t.artist.toLowerCase()] ?? 0) > 1.5) {
         reason = 'More from ${t.artist}';
-      } else if (t.languageTag == 'hindi') {
-        reason = 'Hindi vibe match';
-      } else if (t.languageTag == 'punjabi') {
-        reason = 'Desi energy pick';
-      } else if (t.languageTag == 'chill') {
-        reason = 'Matches your chill feel';
       } else if (profile.totalSessions > 0) {
-        reason = 'Picked for your listening feel';
+        reason = 'Matches your listening feel';
       } else {
-        reason = 'Popular right now';
+        reason = 'Trending right now';
       }
       return MapEntry(t.copyWith(reason: reason), score);
     }).toList()
@@ -137,46 +142,81 @@ class VibeEngine {
     return _diversifyArtists(scored.map((e) => e.key).toList(), limit);
   }
 
-  /// Generates a randomized "Same-Vibe" Up Next radio queue whenever the user
-  /// taps ANY song — keeps the feel, language, genre & energy coherent!
+  /// Builds a dynamic "Because you played <Song>" shelf from the latest non-skipped song.
+  static BecauseYouPlayedShelf? buildBecauseYouPlayed(
+    List<SonoraTrack> pool,
+    List<HistoryEntry> history,
+    Set<String> likes, {
+    Set<String> preferredLanguages = const {},
+  }) {
+    final valid = history.where((h) => !h.skipped && h.completionRatio >= 0.35).toList();
+    if (valid.isEmpty) return null;
+    final last = valid.first;
+    final seed = pool.where((t) => t.id == last.trackId).firstOrNull;
+    if (seed == null) return null;
+    final queue = buildSameVibeQueue(
+      seed,
+      pool,
+      history,
+      likes,
+      preferredLanguages: preferredLanguages,
+      maxTracks: 13,
+    );
+    if (queue.length < 3) return null;
+    return BecauseYouPlayedShelf(seedTitle: seed.title, tracks: queue.skip(1).toList());
+  }
+
+  /// Instant 1-tap curated radio mixes ("Desi Heat", "Late-Night Drive", "Global Chill", "Morning Lift").
+  static List<SonoraTrack> buildTasteMix(String mixId, List<SonoraTrack> pool, Set<String> likes) {
+    final rng = math.Random();
+    final filtered = pool.where((t) {
+      if (t.sourceType == SonoraSourceType.direct) return false;
+      switch (mixId) {
+        case 'desi':
+          return t.languageTag == 'hindi' || t.languageTag == 'punjabi' || t.languageTag == 'haryanvi' || t.languageTag == 'bhojpuri';
+        case 'night':
+          return t.energy <= 0.65 || t.languageTag == 'hindi' || t.languageTag == 'chill';
+        case 'global':
+          return t.languageTag == 'english' || t.languageTag == 'kpop';
+        case 'south':
+          return t.languageTag == 'tamil' || t.languageTag == 'telugu' || t.languageTag == 'malayalam' || t.languageTag == 'kannada';
+        default:
+          return true;
+      }
+    }).toList();
+    final src = filtered.isNotEmpty ? filtered : pool.where((t) => t.sourceType != SonoraSourceType.direct).toList();
+    src.shuffle(rng);
+    src.sort((a, b) => (likes.contains(b.id) ? 1 : 0).compareTo(likes.contains(a.id) ? 1 : 0));
+    return _diversifyArtists(src, 20);
+  }
+
   static List<SonoraTrack> buildSameVibeQueue(
     SonoraTrack seed,
     List<SonoraTrack> pool,
     List<HistoryEntry> history,
     Set<String> likes, {
+    Set<String> preferredLanguages = const {},
     int maxTracks = 24,
   }) {
-    final profile = analyze(history, likes, pool);
+    final profile = analyze(history, likes, pool, preferredLanguages: preferredLanguages);
     final rng = math.Random();
-    final candidates = pool.where((t) => t.id != seed.id).toList();
+    final candidates = pool.where((t) => t.id != seed.id && t.sourceType != SonoraSourceType.direct).toList();
 
     final scored = candidates.map((t) {
       double score = 0;
-      // 1. Language & regional feel match (keeps Hindi after Hindi, English after English!)
       if (t.languageTag == seed.languageTag) score += 4.2;
       if (seed.languageTag == 'hindi' && t.languageTag == 'punjabi') score += 2.2;
       if (seed.languageTag == 'punjabi' && t.languageTag == 'hindi') score += 2.0;
-      if (seed.languageTag == 'chill' && t.energy < 0.50) score += 2.2;
-
-      // 2. Genre & acoustic/energy feel match
       if (t.genre.toLowerCase() == seed.genre.toLowerCase()) score += 2.8;
       final eDiff = (t.energy - seed.energy).abs();
       final vDiff = (t.valence - seed.valence).abs();
-      score += (1.0 - eDiff) * 2.4 + (1.0 - vDiff) * 1.2;
-
-      // 3. Same source slight smoothness bonus (avoids jumping to YouTube IFrame unless seed is YT)
-      if (seed.isYouTube == t.isYouTube) score += 0.9;
-      if (!seed.isYouTube && t.isYouTube) score -= 2.2;
-
-      // 4. User taste & skip penalty
-      score += (profile.genreScores[t.genre] ?? 0).clamp(-1.5, 4.0) * 0.25;
+      score += (1.0 - eDiff) * 2.2 + (1.0 - vDiff) * 1.1;
+      score += (profile.languageScores[t.languageTag] ?? 0).clamp(-1.0, 4.0) * 0.2;
       score += likes.contains(t.id) ? 1.1 : 0.0;
       score -= (profile.trackPenalty[t.id] ?? 0) * 0.9;
+      score += rng.nextDouble() * 2.1;
 
-      // 5. Controlled randomness so every session creates a fresh random same-vibe playlist!
-      score += rng.nextDouble() * 2.2;
-
-      String reason = t.languageTag == seed.languageTag
+      final reason = t.languageTag == seed.languageTag
           ? 'Same ${_langLabel(t.languageTag)} vibe'
           : (t.genre == seed.genre ? 'Matching ${t.genre} feel' : 'Smooth vibe transition');
       return MapEntry(t.copyWith(reason: reason), score);

@@ -217,9 +217,9 @@ class TrackRowWidget extends StatelessWidget {
                             borderRadius: BorderRadius.circular(99),
                           ),
                           child: Text(
-                            track.isPreview && !controller.youtubeFullSearchEnabled
-                                ? '30S HQ PREVIEW'
-                                : track.sourceLabel,
+                            track.isPreview && !controller.fullModeActive
+                                ? '30S PREVIEW'
+                                : (track.isPreview ? 'FULL READY' : track.sourceLabel),
                             style: monoFont(size: 8.2, color: _badgeColor(), letterSpacing: 0.6),
                           ),
                         ),

@@ -1,7 +1,7 @@
 name: sonora_android
-description: "SONORA — Original Bollywood, Hollywood, International & Regional music streaming."
+description: "SONORA — Midnight Aurora frosted music player with BYOK full-length official YouTube playback."
 publish_to: 'none'
-version: 2.3.0+5
+version: 2.4.0+6
 
 environment:
   sdk: ^3.7.0

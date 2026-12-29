@@ -111,4 +111,41 @@ void main() {
     expect(profile.topLanguage, 'hindi');
     expect(profile.trackPenalty['skip1']! > 0, isTrue);
   });
+
+  test('VibeEngine preferredLanguages and Taste Mixes work cleanly', () {
+    const pool = [
+      SonoraTrack(
+        id: 't1',
+        title: 'Raga of Revenge',
+        artist: 'Anirudh',
+        album: 'DC',
+        sourceType: SonoraSourceType.officialPreview,
+        coverPath: 'assets/images/sonora_logo.jpg',
+        durationMs: 210000,
+        genre: 'Tamil',
+        mood: 'Original',
+        languageTag: 'tamil',
+        energy: 0.72,
+        attribution: 'test',
+      ),
+      SonoraTrack(
+        id: 'h1',
+        title: 'Apna Bana Le',
+        artist: 'Arijit Singh',
+        album: 'Bhediya',
+        sourceType: SonoraSourceType.officialPreview,
+        coverPath: 'assets/images/sonora_logo.jpg',
+        durationMs: 240000,
+        genre: 'Bollywood',
+        mood: 'Original',
+        languageTag: 'hindi',
+        energy: 0.50,
+        attribution: 'test',
+      ),
+    ];
+    final recs = VibeEngine.recommendForUser(pool, const [], const {}, preferredLanguages: {'tamil'});
+    expect(recs.first.id, 't1');
+    final desi = VibeEngine.buildTasteMix('desi', pool, const {});
+    expect(desi.any((t) => t.id == 'h1'), isTrue);
+  });
 }
