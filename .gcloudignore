@@ -10,3 +10,15 @@ coverage/
 *.tsbuildinfo
 docs/
 tests/
+src/
+public/
+.android/
+.bash_logout
+.bashrc
+.config/
+.gemini/
+.gitconfig
+.gradle/
+.local/
+.npm/
+.profile
