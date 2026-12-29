@@ -1,0 +1,628 @@
+rules_version = '2';
+
+// Assumed Data Model (database: sonora-db):
+// - users/{uid}: UserProfile { uid, username?, displayName, bio?, avatarUrl?, role ('listener'|'admin'), isPublic, pauseHistory?, personalizationEnabled?, lastTrackId?, lastPositionMs?, preferredQuality?, crossfadeMs?, eqPreset?, updatedAt? }
+// - tracks/{trackId}: Track { id, title, artist, album?, sourceType ('direct'|'youtube_embed'), audioUrl?, youtubeVideoId?, coverUrl, durationMs, genre?, mood?, language?, releaseDate?, bpm?, musicalKey?, energy?, valence?, acousticness?, warmth?, loudnessLufs?, isHiddenGem?, auroraA?, auroraB?, credits?, lyrics?, waveformPeaks?, licenseType, attribution?, allowOfflineDownload, allowPublicRoom, status ('published'|'draft'|'suspended'), addedBy, createdAt?, reason? }
+// - playlists/{playlistId}: Playlist { ownerId, ownerName?, title, description?, kind?, visibility ('private'|'public'), coverUrl?, coverSeed?, trackIds[], rulesJson?, createdAt?, updatedAt? }
+// - collections/{collectionId}: SonicCollection { ownerId, ownerName?, title, subtitle?, storyMarkdown?, themeType, seasonTag?, coverUrl?, accentHex?, visibility ('private'|'public'), items?, createdAt? }
+// - likes/{likeId}: Like { ownerId, trackId, createdAt? } (doc ID = '{uid}_{trackId}')
+// - history/{eventId}: HistoryEntry { ownerId, trackId, trackTitle?, artist?, genre?, mood?, msPlayed, durationMs, wasSkipped?, sourceContext?, playedAt }
+// - bookmarks/{bookmarkId}: Bookmark { ownerId, trackId, trackTitle?, positionMs, label, annotation?, createdAt? }
+// - journals/{journalId}: JournalEntry { ownerId, title, body, moodTag?, trackId?, trackTitle?, timestampMs?, entryDate, createdAt? }
+// - rooms/{roomId}: ListeningRoom { code, hostId, hostName?, title, description?, themeMood?, isPublic, queueMode, currentTrackId?, isPlaying?, positionMsAtAnchor?, anchorServerTimeMs (int), playbackRate?, syncVersion (int), queueTrackIds?, participantIds[], lastReaction?, status ('active'|'ended'), createdAt? }
+// - reports/{reportId}: Report { reporterId, entityType, entityId, category, details, status, createdAt? }
+// - auditLogs/{logId}: AuditLog { actorId, action, targetId?, summary?, createdAt } (written strictly by Admin SDK)
+//
+// Access Matrix:
+// - users/{uid}: get -> owner or admin (allows missing doc bootstrap on first sign-in); list -> owner (uid) or admin; create -> owner (role=='listener'); update -> owner or admin (uid, role immutable); delete -> owner or admin
+// - tracks/{trackId}: get/list -> authenticated (published or addedBy==uid or admin); create -> admin (published/draft) or authenticated official YouTube embed with status=='draft' and per-user ID '{uid}_{youtubeVideoId}'; update/delete -> admin (any) or owner (status=='draft' only)
+// - playlists/{playlistId}: get/list -> owner, public, or admin; create/update/delete -> owner (immutable ownerId, ownerName, createdAt) or admin
+// - collections/{collectionId}: get/list -> owner, public, or admin; create/update/delete -> owner (immutable ownerId, ownerName, createdAt) or admin
+// - likes/{likeId}: get -> owner (handles null for deterministic '{uid}_*'); list/create/delete -> owner only (update denied)
+// - history/{eventId}: get/list/create/delete -> owner only (update denied)
+// - bookmarks/{bookmarkId}: get/list/create/update/delete -> owner only (immutable ownerId, trackId, createdAt)
+// - journals/{journalId}: get/list/create/update/delete -> owner only (immutable ownerId, trackId, createdAt)
+// - rooms/{roomId}: get/list -> public, host, participant, or admin; create -> host (active, syncVersion==1, participantIds==[uid], near server time); update -> host/admin (participantIds removals-only; ended delete-reaction/kick only), active public self-join (or self-leave even if private), active public collaborative_dj participant anchor sync (no deleting keys), or active public participant reaction-only; delete -> host or admin
+// - reports/{reportId}: get/list -> reporter or admin; create -> authenticated (status=='open'); update -> admin (status only); delete -> admin
+// - auditLogs/{logId}: get/list -> admin; create/update/delete -> denied (server Admin SDK only)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') == 'burbandea@gmail.com';
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isOptionalStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidIsoStr(val) {
+      return val is string && val.size() <= 32
+        && val.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d([.]\\d{1,3})?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$');
+    }
+
+    function isOptionalIso(data, field) {
+      return !(field in data) || isValidIsoStr(data[field]);
+    }
+
+    function hasNoTraversal(url) {
+      return !url.matches('.*([.][.]|[.]%2[eE]|%2[eE][.]|%2[eE]%2[eE]|%25|%2[fF]|%5[cC]|\\\\|\\s).*');
+    }
+
+    function isSafeHttpsUrl(url) {
+      return url.matches('^https://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?(/[^\\s\\x00-\\x1f]*)?$');
+    }
+
+    function isSafeImageUrl(url) {
+      return url is string && url.size() <= 500
+        && (url == '' || (hasNoTraversal(url) && (isSafeHttpsUrl(url) || url.matches('^/assets/[^\\s\\x00-\\x1f]+$'))));
+    }
+
+    function isSafeAudioUrl(url) {
+      return url is string && url.size() <= 500
+        && (url == '' || (hasNoTraversal(url) && (isSafeHttpsUrl(url) || url.matches('^/audio/[^\\s\\x00-\\x1f]+$'))));
+    }
+
+    function isOptionalSafeImage(data, field) {
+      return !(field in data) || isSafeImageUrl(data[field]);
+    }
+
+    function isOptionalSafeAudio(data, field) {
+      return !(field in data) || isSafeAudioUrl(data[field]);
+    }
+
+    function isOptionalNum(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isNearServerTime(ms) {
+      return ms is int
+        && ms >= request.time.toMillis() - 120000
+        && ms <= request.time.toMillis() + 120000;
+    }
+
+    function matchesTokenName(name, fallback) {
+      return ((!(request.auth.token.get('name', '') is string) || request.auth.token.get('name', '') == '') && name == fallback)
+        || (request.auth.token.get('name', '') is string && request.auth.token.get('name', '') != '' && (
+          (request.auth.token.get('name', '').size() <= 80 && name == request.auth.token.get('name', ''))
+          || (request.auth.token.get('name', '').size() > 80 && name == request.auth.token.get('name', '')[0:80])
+        ));
+    }
+
+    function keepsExistingField(field) {
+      return !(field in resource.data) || (field in request.resource.data);
+    }
+
+    // Firestore Rules v2 cannot loop over arbitrary-length arrays; bound list lengths and verify first/last element types & sizes.
+    function validBoundedStringList(arr, maxLen, itemMax) {
+      return arr is list && arr.size() <= maxLen
+        && (arr.size() == 0 || (
+          arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= itemMax
+          && arr[arr.size() - 1] is string && arr[arr.size() - 1].size() >= 1 && arr[arr.size() - 1].size() <= itemMax
+        ));
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'isPublic'])
+        && data.keys().hasOnly([
+          'uid', 'username', 'displayName', 'bio', 'avatarUrl', 'role',
+          'isPublic', 'pauseHistory', 'personalizationEnabled',
+          'lastTrackId', 'lastPositionMs', 'preferredQuality',
+          'crossfadeMs', 'eqPreset', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && isOptionalStr(data, 'username', 36)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isOptionalStr(data, 'bio', 400)
+        && isOptionalSafeImage(data, 'avatarUrl')
+        && (data.role == 'listener' || data.role == 'admin')
+        && data.isPublic is bool
+        && (!('pauseHistory' in data) || data.pauseHistory is bool)
+        && (!('personalizationEnabled' in data) || data.personalizationEnabled is bool)
+        && isOptionalStr(data, 'lastTrackId', 128)
+        && isOptionalNum(data, 'lastPositionMs', 0, 86400000)
+        && (!('preferredQuality' in data) || data.preferredQuality in ['data_saver', 'standard', 'high', 'lossless'])
+        && isOptionalNum(data, 'crossfadeMs', 0, 12000)
+        && (!('eqPreset' in data) || data.eqPreset in ['flat', 'warm-vinyl', 'deep-bass', 'late-night', 'vocal-air', 'cinema', 'custom'])
+        && isOptionalIso(data, 'updatedAt');
+    }
+
+    function isValidTrack(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'artist', 'sourceType', 'coverUrl', 'durationMs',
+          'licenseType', 'allowOfflineDownload', 'allowPublicRoom', 'status', 'addedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'artist', 'album', 'sourceType', 'audioUrl',
+          'youtubeVideoId', 'coverUrl', 'durationMs', 'genre', 'mood',
+          'language', 'releaseDate', 'bpm', 'musicalKey', 'energy',
+          'valence', 'acousticness', 'warmth', 'loudnessLufs', 'isHiddenGem',
+          'auroraA', 'auroraB', 'credits', 'lyrics', 'waveformPeaks',
+          'licenseType', 'attribution', 'allowOfflineDownload',
+          'allowPublicRoom', 'status', 'addedBy', 'createdAt', 'reason'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120
+        && isOptionalStr(data, 'album', 140)
+        && (data.sourceType == 'direct' || data.sourceType == 'youtube_embed')
+        && isOptionalSafeAudio(data, 'audioUrl')
+        && isOptionalStr(data, 'youtubeVideoId', 20)
+        && isSafeImageUrl(data.coverUrl) && data.coverUrl.size() >= 1
+        && data.durationMs is number && data.durationMs > 0 && data.durationMs <= 86400000
+        && isOptionalStr(data, 'genre', 60)
+        && isOptionalStr(data, 'mood', 60)
+        && isOptionalStr(data, 'language', 24)
+        && isOptionalStr(data, 'releaseDate', 32)
+        && isOptionalNum(data, 'bpm', 20, 350)
+        && isOptionalStr(data, 'musicalKey', 16)
+        && isOptionalNum(data, 'energy', 0, 1)
+        && isOptionalNum(data, 'valence', 0, 1)
+        && isOptionalNum(data, 'acousticness', 0, 1)
+        && isOptionalNum(data, 'warmth', 0, 1)
+        && isOptionalNum(data, 'loudnessLufs', -70, 10)
+        && (!('isHiddenGem' in data) || data.isHiddenGem is bool)
+        && isOptionalStr(data, 'auroraA', 64)
+        && isOptionalStr(data, 'auroraB', 64)
+        && (!('credits' in data) || (data.credits is list && data.credits.size() <= 12))
+        && (!('lyrics' in data) || (data.lyrics is list && data.lyrics.size() <= 80))
+        && (!('waveformPeaks' in data) || (data.waveformPeaks is list && data.waveformPeaks.size() <= 160))
+        && data.licenseType is string && data.licenseType.size() >= 1 && data.licenseType.size() <= 40
+        && isOptionalStr(data, 'attribution', 240)
+        && data.allowOfflineDownload is bool
+        && data.allowPublicRoom is bool
+        && (data.status == 'published' || data.status == 'draft' || data.status == 'suspended')
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
+        && isOptionalIso(data, 'createdAt')
+        && isOptionalStr(data, 'reason', 160);
+    }
+
+    function isValidPlaylist(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'visibility', 'trackIds'])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerName', 'title', 'description', 'kind',
+          'visibility', 'coverUrl', 'coverSeed', 'trackIds',
+          'rulesJson', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isOptionalStr(data, 'ownerName', 80)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isOptionalStr(data, 'description', 600)
+        && (!('kind' in data) || data.kind in ['standard', 'smart', 'setlist', 'ai_generated'])
+        && (data.visibility == 'private' || data.visibility == 'public')
+        && isOptionalSafeImage(data, 'coverUrl')
+        && isOptionalStr(data, 'coverSeed', 120)
+        && validBoundedStringList(data.trackIds, 100, 128)
+        && isOptionalStr(data, 'rulesJson', 2000)
+        && isOptionalIso(data, 'createdAt')
+        && isOptionalIso(data, 'updatedAt');
+    }
+
+    function isValidCollectionItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'type'])
+        && item.keys().hasOnly(['id', 'type', 'trackId', 'title', 'text'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 128
+        && item.type in ['track', 'note', 'chapter']
+        && isOptionalStr(item, 'trackId', 128)
+        && isOptionalStr(item, 'title', 180)
+        && isOptionalStr(item, 'text', 2000);
+    }
+
+    function isValidCollection(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'themeType', 'visibility'])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerName', 'title', 'subtitle', 'storyMarkdown',
+          'themeType', 'seasonTag', 'coverUrl', 'accentHex',
+          'visibility', 'items', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isOptionalStr(data, 'ownerName', 80)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isOptionalStr(data, 'subtitle', 200)
+        && isOptionalStr(data, 'storyMarkdown', 4000)
+        && data.themeType in ['memory', 'mood', 'story', 'travel', 'season', 'activity']
+        && isOptionalStr(data, 'seasonTag', 40)
+        && isOptionalSafeImage(data, 'coverUrl')
+        && (!('accentHex' in data) || (data.accentHex is string && data.accentHex.matches('^#[0-9a-fA-F]{6}$')))
+        && (data.visibility == 'private' || data.visibility == 'public')
+        && (!('items' in data) || (
+          data.items is list && data.items.size() <= 40
+          && (data.items.size() == 0 || (
+            isValidCollectionItem(data.items[0])
+            && isValidCollectionItem(data.items[data.items.size() - 1])
+          ))
+        ))
+        && isOptionalIso(data, 'createdAt');
+    }
+
+    function isValidLike(data) {
+      return data.keys().hasAll(['ownerId', 'trackId'])
+        && data.keys().hasOnly(['ownerId', 'trackId', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 128
+        && isOptionalIso(data, 'createdAt');
+    }
+
+    function isValidHistory(data) {
+      return data.keys().hasAll(['ownerId', 'trackId', 'msPlayed', 'durationMs', 'playedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'trackId', 'trackTitle', 'artist', 'genre', 'mood',
+          'msPlayed', 'durationMs', 'wasSkipped', 'sourceContext', 'playedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 128
+        && isOptionalStr(data, 'trackTitle', 180)
+        && isOptionalStr(data, 'artist', 120)
+        && isOptionalStr(data, 'genre', 60)
+        && isOptionalStr(data, 'mood', 60)
+        && data.durationMs is number && data.durationMs > 0 && data.durationMs <= 86400000
+        && data.msPlayed is number && data.msPlayed >= 0 && data.msPlayed <= data.durationMs + 5000
+        && (!('wasSkipped' in data) || data.wasSkipped is bool)
+        && isOptionalStr(data, 'sourceContext', 40)
+        && isValidIsoStr(data.playedAt);
+    }
+
+    function isValidBookmark(data) {
+      return data.keys().hasAll(['ownerId', 'trackId', 'positionMs', 'label'])
+        && data.keys().hasOnly(['ownerId', 'trackId', 'trackTitle', 'positionMs', 'label', 'annotation', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 128
+        && isOptionalStr(data, 'trackTitle', 180)
+        && data.positionMs is number && data.positionMs >= 0 && data.positionMs <= 86400000
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+        && isOptionalStr(data, 'annotation', 600)
+        && isOptionalIso(data, 'createdAt');
+    }
+
+    function isValidJournal(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'body', 'entryDate'])
+        && data.keys().hasOnly(['ownerId', 'title', 'body', 'moodTag', 'trackId', 'trackTitle', 'timestampMs', 'entryDate', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 3000
+        && isOptionalStr(data, 'moodTag', 40)
+        && isOptionalStr(data, 'trackId', 128)
+        && isOptionalStr(data, 'trackTitle', 180)
+        && isOptionalNum(data, 'timestampMs', 0, 86400000)
+        && data.entryDate is string && data.entryDate.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$')
+        && isOptionalIso(data, 'createdAt');
+    }
+
+    function isValidReactionShape(data) {
+      return !('lastReaction' in data)
+        || (data.lastReaction is map
+          && data.lastReaction.keys().hasAll(['emoji', 'userId', 'userName', 'at'])
+          && data.lastReaction.keys().hasOnly(['emoji', 'userId', 'userName', 'at'])
+          && data.lastReaction.emoji in ['✨', '🔥', '🌧️', '🤍', '🎧']
+          && data.lastReaction.userId is string && data.lastReaction.userId.size() >= 1 && data.lastReaction.userId.size() <= 128
+          && data.lastReaction.userName is string && data.lastReaction.userName.size() >= 1 && data.lastReaction.userName.size() <= 80
+          && data.lastReaction.at is int && data.lastReaction.at >= 1600000000000 && data.lastReaction.at <= 4102444800000);
+    }
+
+    function isFreshOwnReaction(data) {
+      return 'lastReaction' in data
+        && data.lastReaction.userId == request.auth.uid
+        && matchesTokenName(data.lastReaction.userName, 'Listener')
+        && isNearServerTime(data.lastReaction.at);
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll(['code', 'hostId', 'title', 'isPublic', 'queueMode', 'anchorServerTimeMs', 'syncVersion', 'participantIds', 'status'])
+        && data.keys().hasOnly([
+          'code', 'hostId', 'hostName', 'title', 'description', 'themeMood',
+          'isPublic', 'queueMode', 'currentTrackId', 'isPlaying',
+          'positionMsAtAnchor', 'anchorServerTimeMs', 'playbackRate',
+          'syncVersion', 'queueTrackIds', 'participantIds',
+          'lastReaction', 'status', 'createdAt'
+        ])
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 16
+        && data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128
+        && isOptionalStr(data, 'hostName', 80)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && isOptionalStr(data, 'description', 300)
+        && isOptionalStr(data, 'themeMood', 40)
+        && data.isPublic is bool
+        && data.queueMode in ['host_only', 'collaborative_dj']
+        && isOptionalStr(data, 'currentTrackId', 128)
+        && (!('isPlaying' in data) || data.isPlaying is bool)
+        && isOptionalNum(data, 'positionMsAtAnchor', 0, 86400000)
+        && data.anchorServerTimeMs is int && data.anchorServerTimeMs >= 1600000000000 && data.anchorServerTimeMs <= 4102444800000
+        && isOptionalNum(data, 'playbackRate', 0.5, 2.0)
+        && data.syncVersion is int && data.syncVersion >= 1
+        && (!('queueTrackIds' in data) || validBoundedStringList(data.queueTrackIds, 60, 128))
+        && validBoundedStringList(data.participantIds, 50, 128)
+        && data.participantIds.size() == data.participantIds.toSet().size()
+        && isValidReactionShape(data)
+        && data.status in ['active', 'ended']
+        && isOptionalIso(data, 'createdAt');
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['reporterId', 'entityType', 'entityId', 'category', 'details', 'status'])
+        && data.keys().hasOnly(['reporterId', 'entityType', 'entityId', 'category', 'details', 'status', 'createdAt'])
+        && data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128
+        && data.entityType in ['track', 'room', 'playlist', 'collection']
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && data.category in ['copyright_claim', 'audio_defect', 'abusive_content', 'metadata_error']
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 1000
+        && data.status in ['open', 'resolved', 'dismissed']
+        && isOptionalIso(data, 'createdAt');
+    }
+
+    match /users/{uid} {
+      // No resource != null check on get so newly signed-in owners can detect missing profile docs and bootstrap cleanly
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isOwner(resource.data.uid) || isAdmin();
+      allow create: if isOwner(uid)
+        && isValidUser(request.resource.data)
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'listener';
+      allow update: if isValidUser(request.resource.data)
+        && request.resource.data.uid == uid
+        && areImmutableFieldsUnchanged(['uid', 'role'])
+        && (isOwner(uid) || isAdmin());
+      allow delete: if isOwner(uid) || isAdmin();
+    }
+
+    match /tracks/{trackId} {
+      allow get: if isAuthenticated() && resource != null
+        && (resource.data.status == 'published' || resource.data.addedBy == request.auth.uid || isAdmin());
+      allow list: if isAuthenticated()
+        && (resource.data.status == 'published' || resource.data.addedBy == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated()
+        && isValidTrack(request.resource.data)
+        && request.resource.data.id == trackId
+        && request.resource.data.addedBy == request.auth.uid
+        && (
+          isAdmin()
+          || (
+            request.resource.data.sourceType == 'youtube_embed'
+            && request.resource.data.licenseType == 'youtube_official_embed'
+            && request.resource.data.allowOfflineDownload == false
+            && request.resource.data.status == 'draft'
+            && !('audioUrl' in request.resource.data)
+            && !('reason' in request.resource.data)
+            && !('credits' in request.resource.data)
+            && !('lyrics' in request.resource.data)
+            && !('waveformPeaks' in request.resource.data)
+            && request.resource.data.get('isHiddenGem', false) == false
+            && ('youtubeVideoId' in request.resource.data)
+            && request.resource.data.youtubeVideoId.matches('^[A-Za-z0-9_-]{11}$')
+            && trackId == request.auth.uid + '_' + request.resource.data.youtubeVideoId
+          )
+        );
+      allow update: if isAuthenticated()
+        && isValidTrack(request.resource.data)
+        && request.resource.data.id == trackId
+        && (
+          isAdmin()
+          || (
+            resource.data.addedBy == request.auth.uid
+            && resource.data.status == 'draft'
+            && areImmutableFieldsUnchanged([
+              'id', 'addedBy', 'createdAt', 'sourceType', 'licenseType',
+              'youtubeVideoId', 'audioUrl', 'status', 'reason',
+              'isHiddenGem', 'allowOfflineDownload', 'credits', 'lyrics', 'waveformPeaks'
+            ])
+          )
+        );
+      allow delete: if isAdmin()
+        || (isAuthenticated() && resource.data.addedBy == request.auth.uid && resource.data.status == 'draft');
+    }
+
+    match /playlists/{playlistId} {
+      allow get: if isAuthenticated() && resource != null
+        && (resource.data.ownerId == request.auth.uid || resource.data.visibility == 'public' || isAdmin());
+      allow list: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || resource.data.visibility == 'public' || isAdmin());
+      allow create: if isAuthenticated()
+        && isValidPlaylist(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && (!('ownerName' in request.resource.data) || matchesTokenName(request.resource.data.ownerName, 'Listener'));
+      allow update: if isAuthenticated()
+        && isValidPlaylist(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'ownerName', 'createdAt'])
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /collections/{collectionId} {
+      allow get: if isAuthenticated() && resource != null
+        && (resource.data.ownerId == request.auth.uid || resource.data.visibility == 'public' || isAdmin());
+      allow list: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || resource.data.visibility == 'public' || isAdmin());
+      allow create: if isAuthenticated()
+        && isValidCollection(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && (!('ownerName' in request.resource.data) || matchesTokenName(request.resource.data.ownerName, 'Curator'));
+      allow update: if isAuthenticated()
+        && isValidCollection(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'ownerName', 'createdAt'])
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /likes/{likeId} {
+      allow get: if isAuthenticated()
+        && (
+          (resource == null && likeId.size() > request.auth.uid.size() + 1 && likeId[0:request.auth.uid.size() + 1] == request.auth.uid + '_')
+          || (resource != null && resource.data.ownerId == request.auth.uid)
+        );
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidLike(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && likeId == request.auth.uid + '_' + request.resource.data.trackId;
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /history/{eventId} {
+      allow get: if isAuthenticated() && resource != null && resource.data.ownerId == request.auth.uid;
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidHistory(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /bookmarks/{bookmarkId} {
+      allow get: if isAuthenticated() && resource != null && resource.data.ownerId == request.auth.uid;
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidBookmark(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isAuthenticated()
+        && isValidBookmark(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'trackId', 'createdAt'])
+        && resource.data.ownerId == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /journals/{journalId} {
+      allow get: if isAuthenticated() && resource != null && resource.data.ownerId == request.auth.uid;
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidJournal(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isAuthenticated()
+        && isValidJournal(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'trackId', 'createdAt'])
+        && resource.data.ownerId == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isAuthenticated() && resource != null
+        && (
+          resource.data.isPublic == true
+          || resource.data.hostId == request.auth.uid
+          || request.auth.uid in resource.data.get('participantIds', [])
+          || isAdmin()
+        );
+      allow list: if isAuthenticated()
+        && (
+          resource.data.isPublic == true
+          || resource.data.hostId == request.auth.uid
+          || request.auth.uid in resource.data.get('participantIds', [])
+          || isAdmin()
+        );
+      allow create: if isAuthenticated()
+        && isValidRoom(request.resource.data)
+        && request.resource.data.hostId == request.auth.uid
+        && (!('hostName' in request.resource.data) || matchesTokenName(request.resource.data.hostName, 'Host'))
+        && request.resource.data.status == 'active'
+        && request.resource.data.syncVersion == 1
+        && request.resource.data.participantIds == [request.auth.uid]
+        && isNearServerTime(request.resource.data.anchorServerTimeMs)
+        && (!('lastReaction' in request.resource.data) || isFreshOwnReaction(request.resource.data));
+      allow update: if isAuthenticated()
+        && isValidRoom(request.resource.data)
+        && areImmutableFieldsUnchanged(['code', 'hostId', 'hostName', 'createdAt'])
+        && request.resource.data.syncVersion == resource.data.syncVersion + 1
+        && (resource.data.status == 'active' || request.resource.data.status == 'ended')
+        && (
+          !('lastReaction' in request.resource.data.diff(resource.data).affectedKeys())
+          || (!('lastReaction' in request.resource.data) && (resource.data.hostId == request.auth.uid || isAdmin()))
+          || (resource.data.status == 'active' && isFreshOwnReaction(request.resource.data))
+        )
+        && (
+          (
+            (resource.data.hostId == request.auth.uid || isAdmin())
+            && (
+              resource.data.status == 'active'
+              || (
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastReaction', 'participantIds', 'syncVersion'])
+                && (!('lastReaction' in request.resource.data.diff(resource.data).affectedKeys()) || !('lastReaction' in request.resource.data))
+              )
+            )
+            && (!('participantIds' in request.resource.data.diff(resource.data).affectedKeys()) || resource.data.get('participantIds', []).toSet().hasAll(request.resource.data.participantIds.toSet()))
+            && (!('anchorServerTimeMs' in request.resource.data.diff(resource.data).affectedKeys()) || isNearServerTime(request.resource.data.anchorServerTimeMs))
+          )
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds', 'syncVersion'])
+            && (
+              (
+                resource.data.status == 'active'
+                && resource.data.isPublic == true
+                && !(request.auth.uid in resource.data.get('participantIds', []))
+                && request.resource.data.participantIds.size() == resource.data.get('participantIds', []).size() + 1
+                && request.resource.data.participantIds.toSet() == resource.data.get('participantIds', []).toSet().union([request.auth.uid].toSet())
+              )
+              || (
+                (request.auth.uid in resource.data.get('participantIds', []))
+                && request.resource.data.participantIds.size() == resource.data.get('participantIds', []).size() - 1
+                && request.resource.data.participantIds.toSet() == resource.data.get('participantIds', []).toSet().difference([request.auth.uid].toSet())
+              )
+            )
+          )
+          || (
+            resource.data.status == 'active'
+            && resource.data.isPublic == true
+            && resource.data.get('queueMode', 'host_only') == 'collaborative_dj'
+            && request.auth.uid in resource.data.get('participantIds', [])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'currentTrackId', 'isPlaying', 'positionMsAtAnchor',
+              'anchorServerTimeMs', 'playbackRate', 'syncVersion'
+            ])
+            && keepsExistingField('currentTrackId')
+            && keepsExistingField('isPlaying')
+            && keepsExistingField('positionMsAtAnchor')
+            && keepsExistingField('anchorServerTimeMs')
+            && keepsExistingField('playbackRate')
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isPlaying', 'positionMsAtAnchor'])
+              || 'anchorServerTimeMs' in request.resource.data.diff(resource.data).affectedKeys()
+            )
+            && (!('anchorServerTimeMs' in request.resource.data.diff(resource.data).affectedKeys()) || isNearServerTime(request.resource.data.anchorServerTimeMs))
+          )
+          || (
+            resource.data.status == 'active'
+            && resource.data.isPublic == true
+            && request.auth.uid in resource.data.get('participantIds', [])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastReaction', 'syncVersion'])
+            && 'lastReaction' in request.resource.data.diff(resource.data).affectedKeys()
+          )
+        );
+      allow delete: if isAuthenticated() && (resource.data.hostId == request.auth.uid || isAdmin());
+    }
+
+    match /reports/{reportId} {
+      allow get: if isAuthenticated() && resource != null && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow list: if isAuthenticated() && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated()
+        && isValidReport(request.resource.data)
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'open';
+      allow update: if isAdmin()
+        && isValidReport(request.resource.data)
+        && areImmutableFieldsUnchanged(['reporterId', 'entityType', 'entityId', 'category', 'details', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /auditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

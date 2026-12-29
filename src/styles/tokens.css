@@ -1,0 +1,88 @@
+/* SONORA — Celestial Editorial Acoustics Design Tokens */
+
+:root {
+  /* Core Surfaces */
+  --bg-void: #07070a;
+  --bg-abyss: #0c0c12;
+  --bg-surface: #13131b;
+  --bg-surface-hover: #1b1b26;
+  --bg-glass: rgba(12, 12, 18, 0.78);
+  --bg-glass-heavy: rgba(9, 9, 14, 0.90);
+
+  /* Hairlines & Rims */
+  --border-hairline: rgba(244, 240, 232, 0.085);
+  --border-strong: rgba(244, 240, 232, 0.16);
+  --border-focus: #a792ff;
+
+  /* Editorial Ink */
+  --text-ivory: #f4f0e8;
+  --text-sand: #bab3a6;
+  --text-muted: #938c82;
+  --text-subtle: #66605a;
+
+  /* Restrained Signature Accents */
+  --accent-crimson: #b23a48;
+  --accent-crimson-hover: #c94857;
+  --accent-crimson-soft: rgba(178, 58, 72, 0.16);
+  --accent-amber: #c88a5b;
+  --accent-amber-soft: rgba(200, 138, 91, 0.14);
+  --aurora-teal: #2e8a8b;
+  --aurora-teal-soft: rgba(46, 138, 139, 0.15);
+
+  /* Used subtly ONLY inside Sound DNA / Discovery Atlas / AI chips */
+  --intel-iris: #9d8bf5;
+  --intel-iris-soft: rgba(124, 92, 255, 0.14);
+
+  /* Dynamic Artwork-Derived Ambient Stops (updated by engine) */
+  --aurora-a: rgba(178, 58, 72, 0.14);
+  --aurora-b: rgba(46, 138, 139, 0.13);
+
+  /* Semantic */
+  --semantic-success: #46ab82;
+  --semantic-warning: #d49b4b;
+  --semantic-danger: #d95360;
+
+  /* Typography */
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Fluid Scale */
+  --text-hero: clamp(2.65rem, 5.4vw, 5.2rem);
+  --text-h1: clamp(2rem, 3.6vw, 3.1rem);
+  --text-h2: clamp(1.35rem, 2.2vw, 1.9rem);
+  --text-h3: 1.125rem;
+  --text-body: 0.9375rem;
+  --text-ui: 0.875rem;
+  --text-caption: 0.75rem;
+  --text-micro: 0.6875rem;
+
+  /* Radii & Motion */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 9999px;
+
+  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-micro: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Shell Metrics */
+  --rail-width: 72px;
+  --rail-expanded: 224px;
+  --capsule-clearance: 112px;
+  --mobile-dock-height: 68px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ease-settle: linear;
+    --ease-micro: linear;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
